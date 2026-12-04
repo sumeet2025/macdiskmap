@@ -168,8 +168,13 @@ public struct DiskScanner: Sendable {
             case .directory:
                 // A directory's own "logical" size is metadata, not content; leave it at 0.
                 allocated += ownAllocated
-                if state.options.stayOnOneVolume && node.deviceID != state.rootDevice
-                    && node.deviceID != directory.deviceID {
+                // Any directory on a different device than the scan root is a mount point of another
+                // volume (external drives, disk images, cloud-storage/FUSE mounts, snapshots).
+                if MountBoundary.isOtherVolume(
+                    childDevice: node.deviceID,
+                    rootDevice: state.rootDevice,
+                    stayOnOneVolume: state.options.stayOnOneVolume
+                ) {
                     node.isSkippedMountPoint = true
                 } else if state.excludedTwins.contains(childPath) {
                     node.isSkippedFirmlinkTwin = true

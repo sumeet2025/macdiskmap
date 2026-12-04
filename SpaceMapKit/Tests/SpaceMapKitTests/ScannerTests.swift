@@ -61,7 +61,7 @@ final class ScannerTests: XCTestCase {
         XCTAssertEqual(result.progress.directoriesScanned, 4)
     }
 
-    func testHardLinksCountedOnceInAllocated() async throws {
+    func testHardLinksCountedOnce() async throws {
         let a = try write("a.bin", bytes: 100_000)
         let b = temp.appendingPathComponent("other/b.bin")
         try FileManager.default.createDirectory(at: b.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -75,11 +75,11 @@ final class ScannerTests: XCTestCase {
         let duplicates = nodes.filter(\.isDuplicateHardLink)
         XCTAssertEqual(duplicates.count, 1)
 
-        // Allocated total for the linked file pair equals one copy (plus directory metadata),
-        // while logical counts both names.
+        // Both totals for the linked file pair equal one copy (plus directory metadata):
+        // a hard-linked inode is counted once per scan, in File Size and in Size on Disk.
         let linkedAllocated = result.root.allocatedSize
-        XCTAssertEqual(result.root.logicalSize, 200_000)
-        XCTAssertEqual(result2.root.logicalSize, 300_000)
+        XCTAssertEqual(result.root.logicalSize, 100_000)
+        XCTAssertEqual(result2.root.logicalSize, 200_000)
         XCTAssertLessThan(linkedAllocated, 200_000)
         XCTAssertGreaterThanOrEqual(linkedAllocated, 100_000)
     }

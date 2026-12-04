@@ -11,11 +11,23 @@ packages:
   SpaceMapKit:
     path: SpaceMapKit
 
+attributes:
+  # Stops Xcode's "Update to recommended settings" warning from coming back after regeneration.
+  LastUpgradeCheck: "2600"
+
+# Project-level settings. DEVELOPMENT_TEAM comes from Config/Local.xcconfig (git-ignored),
+# and the target inherits it from here.
+configFiles:
+  Debug: Config/Project.xcconfig
+  Release: Config/Project.xcconfig
+
 settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
 
 targets:
   SpaceMap:

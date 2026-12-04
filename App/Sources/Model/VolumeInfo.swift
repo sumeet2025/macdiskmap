@@ -90,3 +90,12 @@ enum FullDiskAccess {
         NSWorkspace.shared.open(settingsURL)
     }
 }
+
+extension VolumeInfo {
+    /// Mounted installer/disk-image volumes: read-only, ejectable, mounted under /Volumes.
+    /// Typical examples are the DMGs of downloaded apps (Disk Inventory X, OpenMTP, …).
+    var isDiskImage: Bool {
+        guard !isRootFileSystem else { return false }
+        return isReadOnly && (isEjectable || isRemovable) && url.path.hasPrefix("/Volumes/")
+    }
+}

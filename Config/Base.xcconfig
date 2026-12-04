@@ -1,8 +1,4 @@
-// Shared build settings for the SpaceMap app target.
-// Put your own signing team and bundle ID prefix in Config/Local.xcconfig (git-ignored);
-// copy Config/Local.xcconfig.example to start.
-
-SPACEMAP_BUNDLE_ID_PREFIX = org.example
-DEVELOPMENT_TEAM =
-
-#include? "Local.xcconfig"
+// Target-level build settings for the SpaceMap app.
+// Signing team (DEVELOPMENT_TEAM) and bundle ID prefix (SPACEMAP_BUNDLE_ID_PREFIX) come from the
+// project level (Config/Project.xcconfig, which includes your git-ignored Config/Local.xcconfig).
+// The target inherits them, matching Xcode's recommended "inherit from project" setup.

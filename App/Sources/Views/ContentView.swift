@@ -44,7 +44,14 @@ struct ContentView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .help("Size on disk counts allocated blocks; File Size is the content length.")
+                .help("Size on Disk is the space actually allocated on disk. File Size is the content length, which counts sparse files (Docker.raw, VM disks) and APFS clones at full size and can add up to more than the disk holds.")
+
+                Button {
+                    model.chooseFoldersToCompare()
+                } label: {
+                    Label("Compare Folders…", systemImage: "arrow.left.arrow.right")
+                }
+                .help("Compare two folders (⇧⌘C)")
 
                 Button {
                     if let node = model.actionTarget {
@@ -75,13 +82,33 @@ struct DetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if case .compare = model.detailMode, let comparison = model.currentComparison {
+                CompareView(session: comparison)
+            } else {
+                browseBody
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var browseBody: some View {
+        VStack(spacing: 0) {
             switch model.phase {
             case .idle:
                 WelcomeView()
             case .scanning:
-                ZStack {
-                    Color(nsColor: .windowBackgroundColor)
-                    ScanProgressOverlay()
+                if let result = model.result {
+                    // Rescan: keep showing the previous result with a progress strip on top.
+                    ScanProgressStrip()
+                    ScanSummaryHeader()
+                    FullDiskAccessBanner(permissionDeniedCount: result.permissionDeniedCount)
+                    ResultsSplitView(root: result.root)
+                    StatusBar()
+                } else {
+                    ZStack {
+                        Color(nsColor: .windowBackgroundColor)
+                        ScanProgressOverlay()
+                    }
                 }
             case .cancelled:
                 messageView(
@@ -93,6 +120,7 @@ struct DetailView: View {
                 messageView(title: "Couldn't scan", detail: reason, button: "Try Again")
             case .finished:
                 if let result = model.result {
+                    ScanSummaryHeader()
                     FullDiskAccessBanner(
                         permissionDeniedCount: result.permissionDeniedCount
                     )

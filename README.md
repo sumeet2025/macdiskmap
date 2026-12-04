@@ -38,20 +38,23 @@ swift test
 - **Sizes.** Every item stores two sizes:
   - **Size on Disk** (default): allocated blocks (`st_blocks` × 512), the space actually used.
   - **File Size**: the content length (`st_size`).
-- **Hard links.** A file with several hard links is counted once in Size on Disk totals; the other names are marked with a link icon.
-- **Other volumes.** Folders that are mount points of other volumes (external drives, disk images, network shares) aren't entered; scan them from the sidebar.
+- **Hard links.** A file with several hard links is counted once per scan, in both Size on Disk and File Size (keyed by device and inode); the other names are marked as duplicates.
+- **Other volumes.** Any folder whose device (`st_dev`) differs from the scan root's device is treated as a mount point of another volume and isn't entered, wherever it sits in the tree: external drives and disk images under `/Volumes`, cloud-storage/FUSE mounts inside your home folder, and mounted snapshots. Scan those volumes from the sidebar instead.
 - **APFS firmlinks.** On the startup disk, folders such as `/Users` also appear under `/System/Volumes/Data`. The scanner reads `/usr/share/firmlinks` and skips the `/System/Volumes/Data/...` copies so nothing is counted twice.
 - **APFS clones.** Copies made by the Finder or `cp -c` can share storage. Like most disk tools, SpaceMap counts each clone's full allocated size, so totals can be a little higher than the space you'd free by deleting them. Clone-aware counting is a later option.
 - **Treemap.** The squarified treemap layout (Bruls, Huizing, van Wijk, 2000) lays out the children of the current folder, largest first, in a fixed palette. Click a tile to select it (it highlights in the outline too), double-click a folder tile to go into it, and use the breadcrumb bar or the back chevron to go up. Sizes at or below zero are left out.
 
 ## Features in this build
 
-- Sidebar with mounted drives (used / total space and a usage bar) and folders you've chosen.
+- Sidebar with mounted drives (used / total space and a usage bar) and folders you've chosen. Mounted read-only disk images (installer DMGs) are hidden by default; turn on **View → Show Disk Images** to list them in a separate **Disk Images** section.
+- Scan results are kept per drive or folder: switching to another sidebar item and back shows the previous result right away, with the time it was scanned and a **Rescan** button (⌘R). A scan that's still running keeps going in the background when you switch away.
+- Above the results, the **scanned total** is shown next to the **volume's used space** (and its capacity), so a mismatch is easy to spot.
+- **Compare Folders…** (⇧⌘C, toolbar, File menu, or the sidebar's Compare… button): pick a left and a right folder. The result lists items only in left, only in right, changed (size, date, or SHA-256 contents), and identical, with status colours, a filter (All, Differences, Only in Left, Only in Right, Changed, Identical), a summary, swap sides, and Reveal in Finder for each side.
 - Scan any drive or folder, with live progress (items, bytes, current path) and Cancel.
 - Sortable outline: Name, Size, % of Parent (with a bar), Items, Modified. Click a column header to sort; every level of the tree is sorted.
 - Treemap of the current folder, with selection shared with the outline.
 - Reveal in Finder and Copy Path from the toolbar or right-click menus.
-- Size on Disk / File Size toggle.
+- Size on Disk / File Size toggle. Size on Disk is the default. File Size counts the full length of sparse files (such as `Docker.raw` and VM disk images) and each APFS clone, so it can add up to more than the disk holds.
 - Banner when Full Disk Access isn't granted, with a button to the Privacy settings.
 - About SpaceMap window (app menu) with my Nostr npub, a **Follow on Primal** QR code and a **Send a Zap** QR code, drawn with Core Image.
 

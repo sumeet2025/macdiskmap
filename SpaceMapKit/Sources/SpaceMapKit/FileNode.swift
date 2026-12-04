@@ -132,7 +132,8 @@ public final class FileNode: Identifiable, @unchecked Sendable {
 
     /// Recomputes totals bottom-up. Called once when the scan finishes.
     func aggregate() {
-        var logical = ownLogicalSize
+        // A duplicate hard link adds nothing in either mode: its inode is counted once per scan.
+        var logical = isDuplicateHardLink ? 0 : ownLogicalSize
         var allocated = allocatedContribution
         var files = kind == .file ? 1 : 0
         var folders = 0

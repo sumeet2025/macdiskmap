@@ -1,0 +1,8 @@
+// Project-level build settings for SpaceMap.
+// Put your own signing team and bundle ID prefix in Config/Local.xcconfig (git-ignored);
+// copy Config/Local.xcconfig.example to start.
+
+DEVELOPMENT_TEAM =
+SPACEMAP_BUNDLE_ID_PREFIX = org.example
+
+#include? "Local.xcconfig"

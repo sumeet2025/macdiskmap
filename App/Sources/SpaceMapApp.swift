@@ -24,6 +24,13 @@ struct SpaceMapApp: App {
                 }
                 .keyboardShortcut("r", modifiers: .command)
                 .disabled(model.scanRoot == nil || model.isScanning)
+                Button("Compare Folders…") {
+                    model.chooseFoldersToCompare()
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+            }
+            CommandMenu("View") {
+                Toggle("Show Disk Images", isOn: $model.showDiskImages)
             }
         }
 

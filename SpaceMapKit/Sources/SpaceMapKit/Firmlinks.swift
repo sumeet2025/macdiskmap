@@ -50,3 +50,13 @@ enum Firmlinks {
         return path.hasPrefix(prefix)
     }
 }
+
+/// Decides whether a child directory is the mount point of another volume.
+enum MountBoundary {
+    /// A directory is another volume when its device differs from the scan root's device.
+    /// This catches mounts anywhere in the tree: /Volumes, cloud-storage/FUSE mounts inside the
+    /// home folder, disk images, and snapshots.
+    static func isOtherVolume(childDevice: UInt64, rootDevice: UInt64, stayOnOneVolume: Bool) -> Bool {
+        stayOnOneVolume && childDevice != rootDevice
+    }
+}

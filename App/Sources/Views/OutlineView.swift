@@ -27,7 +27,7 @@ struct OutlineView: View {
             TableColumn("% of Parent", sortUsing: sizeComparator) { node in
                 PercentCell(fraction: node.parent == nil ? nil : node.fractionOfParent(model.sizeMode))
             }
-            .width(min: 90, ideal: 120)
+            .width(min: 120, ideal: 140)
 
             TableColumn("Items", value: \.itemCount) { node in
                 Text(node.isDirectory ? node.itemCount.formatted() : "")
@@ -44,7 +44,7 @@ struct OutlineView: View {
             }
             .width(min: 110, ideal: 150)
         }
-        .id(model.treeRevision) // refresh when the model re-sorts the tree
+        .id("\(model.treeRevision)-\(model.sizeMode.rawValue)") // refresh on re-sort or size-mode change so the column header matches the toggle
         .contextMenu(forSelectionType: String.self) { ids in
             if let id = ids.first, let node = root.node(withID: id) {
                 NodeContextMenu(node: node)

@@ -3,5 +3,5 @@
 // or developer.apple.com → Membership. A free "Personal Team" works for running on your own Mac.
 
 DEVELOPMENT_TEAM = ABCDE12345
-// Must be unique to you, e.g. com.<yourhandle>. The app's ID becomes <prefix>.spacemap
-SPACEMAP_BUNDLE_ID_PREFIX = com.yourhandle
+// Must be unique to you, e.g. com.appfarm33. The app's ID becomes <prefix>.spacemap
+SPACEMAP_BUNDLE_ID_PREFIX = com.appfarm33

@@ -127,3 +127,100 @@ struct WelcomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
+
+/// Thin progress strip shown while rescanning, above the previous results.
+struct ScanProgressStrip: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+            Text("Rescanning \(model.scanRoot?.path ?? "")")
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Text("\(model.progress.itemsScanned.formatted()) items · \(SizeFormatter.string(model.progress.allocatedBytes))")
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Cancel") { model.cancelScan() }
+                .controlSize(.small)
+        }
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.accentColor.opacity(0.10))
+    }
+}
+
+/// Header above results: scanned total, the volume's used capacity, and when it was scanned.
+struct ScanSummaryHeader: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if let root = model.root {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Scanned total (\(model.sizeMode.title))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(SizeFormatter.string(root.size(model.sizeMode)))
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                }
+                if let volume = model.currentVolume, let used = volume.usedCapacity {
+                    Divider().frame(height: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(volume.name) used")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 4) {
+                            Text(SizeFormatter.string(used))
+                                .font(.title3.weight(.semibold))
+                                .monospacedDigit()
+                            if let total = volume.totalCapacity {
+                                Text("of \(SizeFormatter.string(total))")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if differsNoticeably(scanned: root.size(model.sizeMode), used: used) {
+                        Label("Scanned total differs from the volume's used space", systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .help("File Size counts the full length of sparse files (Docker.raw, VM disks) and APFS clones each time, and purgeable space or snapshots can make the volume's used figure differ. Size on Disk is closer to actual usage.")
+                    }
+                }
+            }
+            if model.sizeMode == .logical {
+                Label("File Size counts sparse files and APFS clones at full length", systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help("Sparse files such as Docker.raw and VM disk images report their full length even when little is stored, and APFS clones are each counted in full. Switch to Size on Disk for a total closer to actual usage.")
+            }
+            Spacer()
+            if let session = model.currentSession, let date = session.scannedAt {
+                Text("Scanned \(date.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help(date.formatted(date: .abbreviated, time: .standard))
+            }
+            Button {
+                model.rescan()
+            } label: {
+                Label("Rescan", systemImage: "arrow.clockwise")
+            }
+            .disabled(model.isScanning || model.scanRoot == nil)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    /// More than 10% and more than 1 GB apart.
+    private func differsNoticeably(scanned: Int64, used: Int64) -> Bool {
+        guard used > 0 else { return false }
+        let diff = abs(scanned - used)
+        return diff > 1_000_000_000 && Double(diff) / Double(used) > 0.10
+    }
+}

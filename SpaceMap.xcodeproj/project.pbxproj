@@ -11,10 +11,13 @@
 		091FB234C8328145DB571D83 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8B1F40ED57E85CE456E2174 /* AppModel.swift */; };
 		2696CAAFB9F0D340FDDDF0C1 /* SpaceMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 324B719C710A3D098907B7F1 /* SpaceMapApp.swift */; };
 		59F8A56DE93F4870859CA6E6 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC2AEA1AE1754261FE303E75 /* AboutView.swift */; };
+		5FE5AE739553E3420C0105B9 /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E96EEB81CD0632A3A1435EED /* CompareView.swift */; };
 		8A55954A605A8653B2A73F85 /* VolumeInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31FE2575309DDA73FEB0D7EB /* VolumeInfo.swift */; };
+		A1E3385C9EE282202633D7A3 /* ScanSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDB99886F11B94E7A2E5CC4D /* ScanSession.swift */; };
 		A76BAF1400209A856FAEE5C4 /* QRCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83E59F2596D757AA4A8E043C /* QRCode.swift */; };
 		B9955195574172FA39D5E786 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4965D75149141656CEE6BD29 /* ContentView.swift */; };
 		BE660D032CA33444745F2A6A /* TreemapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F327732CFFE95860C7B18B /* TreemapView.swift */; };
+		CB276D6F4E5335B820016456 /* CompareSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 392F592B0ADC52195EC6529A /* CompareSession.swift */; };
 		EA8B064F26B595511D358D0B /* StatusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54450A1A629DDB6194AB0CAA /* StatusViews.swift */; };
 		F3DA80D3519A36D9838B3BD9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2296A9EEAC53120FDF0DC4A6 /* Assets.xcassets */; };
 		F6AEFDCF9145CD5CDC21A907 /* SpaceMapKit in Frameworks */ = {isa = PBXBuildFile; productRef = C640F0506B032A2D3BDCD85C /* SpaceMapKit */; };
@@ -22,12 +25,14 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		06EB575463EC04E2D0D3E6D5 /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
 		0791965A7A6FC5B973880636 /* SpaceMapKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SpaceMapKit; path = SpaceMapKit; sourceTree = SOURCE_ROOT; };
 		1AD640F8186B73EC267CE9E2 /* OutlineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineView.swift; sourceTree = "<group>"; };
 		2296A9EEAC53120FDF0DC4A6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		31FE2575309DDA73FEB0D7EB /* VolumeInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeInfo.swift; sourceTree = "<group>"; };
 		324B719C710A3D098907B7F1 /* SpaceMapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpaceMapApp.swift; sourceTree = "<group>"; };
 		3289D4F34C19FFFF9EB576E3 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		392F592B0ADC52195EC6529A /* CompareSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareSession.swift; sourceTree = "<group>"; };
 		4965D75149141656CEE6BD29 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		54185BCB2530EF4DF7C98907 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		54450A1A629DDB6194AB0CAA /* StatusViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusViews.swift; sourceTree = "<group>"; };
@@ -35,7 +40,9 @@
 		A8B1F40ED57E85CE456E2174 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		AFEB510131E13D99A52C2763 /* SpaceMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpaceMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DC2AEA1AE1754261FE303E75 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		E96EEB81CD0632A3A1435EED /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
 		F0F327732CFFE95860C7B18B /* TreemapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TreemapView.swift; sourceTree = "<group>"; };
+		FDB99886F11B94E7A2E5CC4D /* ScanSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSession.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +107,7 @@
 			isa = PBXGroup;
 			children = (
 				3289D4F34C19FFFF9EB576E3 /* Base.xcconfig */,
+				06EB575463EC04E2D0D3E6D5 /* Project.xcconfig */,
 			);
 			path = Config;
 			sourceTree = "<group>";
@@ -116,6 +124,8 @@
 			isa = PBXGroup;
 			children = (
 				A8B1F40ED57E85CE456E2174 /* AppModel.swift */,
+				392F592B0ADC52195EC6529A /* CompareSession.swift */,
+				FDB99886F11B94E7A2E5CC4D /* ScanSession.swift */,
 				31FE2575309DDA73FEB0D7EB /* VolumeInfo.swift */,
 			);
 			path = Model;
@@ -125,6 +135,7 @@
 			isa = PBXGroup;
 			children = (
 				DC2AEA1AE1754261FE303E75 /* AboutView.swift */,
+				E96EEB81CD0632A3A1435EED /* CompareView.swift */,
 				4965D75149141656CEE6BD29 /* ContentView.swift */,
 				1AD640F8186B73EC267CE9E2 /* OutlineView.swift */,
 				54185BCB2530EF4DF7C98907 /* SidebarView.swift */,
@@ -172,7 +183,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1600;
+				LastUpgradeCheck = 2600;
 				TargetAttributes = {
 					A5706DC6C61040D55C63E8A9 = {
 						DevelopmentTeam = "";
@@ -220,9 +231,12 @@
 			files = (
 				59F8A56DE93F4870859CA6E6 /* AboutView.swift in Sources */,
 				091FB234C8328145DB571D83 /* AppModel.swift in Sources */,
+				CB276D6F4E5335B820016456 /* CompareSession.swift in Sources */,
+				5FE5AE739553E3420C0105B9 /* CompareView.swift in Sources */,
 				B9955195574172FA39D5E786 /* ContentView.swift in Sources */,
 				FD45C34087C7B8A5FAC0B6AC /* OutlineView.swift in Sources */,
 				A76BAF1400209A856FAEE5C4 /* QRCode.swift in Sources */,
+				A1E3385C9EE282202633D7A3 /* ScanSession.swift in Sources */,
 				06CA4A11B76CC47A5A7E0072 /* SidebarView.swift in Sources */,
 				2696CAAFB9F0D340FDDDF0C1 /* SpaceMapApp.swift in Sources */,
 				EA8B064F26B595511D358D0B /* StatusViews.swift in Sources */,
@@ -236,6 +250,7 @@
 /* Begin XCBuildConfiguration section */
 		30DCCE1CBFB1220F765E51BA /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06EB575463EC04E2D0D3E6D5 /* Project.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -269,6 +284,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -286,6 +302,7 @@
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;
@@ -340,6 +357,7 @@
 		};
 		D340B5C6F38B882091053185 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06EB575463EC04E2D0D3E6D5 /* Project.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ANALYZER_NONNULL = YES;
@@ -373,6 +391,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -397,6 +416,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
