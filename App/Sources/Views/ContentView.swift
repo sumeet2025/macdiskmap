@@ -97,12 +97,12 @@ struct DetailView: View {
             case .idle:
                 WelcomeView()
             case .scanning:
-                if let result = model.result {
+                if let session = model.currentSession, let result = session.result {
                     // Rescan: keep showing the previous result with a progress strip on top.
                     ScanProgressStrip()
                     ScanSummaryHeader()
                     FullDiskAccessBanner(permissionDeniedCount: result.permissionDeniedCount)
-                    ResultsSplitView(root: result.root)
+                    ResultsSplitView(session: session, root: result.root)
                     StatusBar()
                 } else {
                     ZStack {
@@ -119,12 +119,12 @@ struct DetailView: View {
             case .failed(let reason):
                 messageView(title: "Couldn't scan", detail: reason, button: "Try Again")
             case .finished:
-                if let result = model.result {
+                if let session = model.currentSession, let result = session.result {
                     ScanSummaryHeader()
                     FullDiskAccessBanner(
                         permissionDeniedCount: result.permissionDeniedCount
                     )
-                    ResultsSplitView(root: result.root)
+                    ResultsSplitView(session: session, root: result.root)
                     StatusBar()
                 }
             }
@@ -147,17 +147,18 @@ struct DetailView: View {
 /// Outline on the left, treemap on the right.
 struct ResultsSplitView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject var session: ScanSession
     let root: FileNode
 
     var body: some View {
         HSplitView {
-            OutlineView(root: root)
+            OutlineView(session: session, root: root)
                 .frame(minWidth: 380)
             VStack(spacing: 0) {
-                if let focus = model.focus {
+                if let focus = session.focus {
                     BreadcrumbBar(focus: focus)
                     Divider()
-                    TreemapView(focus: focus)
+                    TreemapView(session: session, focus: focus)
                 }
             }
             .frame(minWidth: 320)

@@ -27,6 +27,7 @@ enum SpaceMapPalette {
 
 struct TreemapView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject var session: ScanSession
     let focus: FileNode
 
     @State private var hoveredID: String?
@@ -46,7 +47,7 @@ struct TreemapView: View {
                     TreemapTileView(
                         tile: tile,
                         index: index,
-                        isSelected: model.selectedIDs.contains(tile.node.id),
+                        isSelected: session.selectedIDs.contains(tile.node.id),
                         isHovered: hoveredID == tile.node.id,
                         total: focus.size(model.sizeMode),
                         mode: model.sizeMode
@@ -76,7 +77,7 @@ struct TreemapView: View {
             }
             .clipped()
         }
-        .id(model.treeRevision)
+        .id(session.treeRevision)
     }
 }
 
@@ -140,6 +141,7 @@ private struct TreemapTileView: View {
 /// Breadcrumb from the scan root to the treemap's focus folder.
 struct BreadcrumbBar: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject var session: ScanSession
     let focus: FileNode
 
     var body: some View {

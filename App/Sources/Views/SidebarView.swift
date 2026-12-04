@@ -119,7 +119,9 @@ struct SidebarView: View {
             .padding(8)
         }
         .onChange(of: model.sidebarSelection) { _, newValue in
-            model.sidebarSelectionChanged(newValue)
+            Task { @MainActor in
+                model.sidebarSelectionChanged(newValue)
+            }
         }
     }
 }

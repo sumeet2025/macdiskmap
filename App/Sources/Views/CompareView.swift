@@ -63,7 +63,9 @@ private struct CompareHeader: View {
             }
             .frame(width: 190)
             .onChange(of: session.filter) { _, _ in
-                session.rebuildDisplayTree()
+                Task { @MainActor in
+                    session.rebuildDisplayTree()
+                }
             }
             Toggle("Compare contents", isOn: $session.options.compareContents)
                 .toggleStyle(.checkbox)

@@ -4,6 +4,7 @@ import SpaceMapKit
 /// Sortable, hierarchical outline of the scanned tree.
 struct OutlineView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject var session: ScanSession
     let root: FileNode
 
     @State private var sortOrder: [KeyPathComparator<FileNode>] = [
@@ -11,7 +12,7 @@ struct OutlineView: View {
     ]
 
     var body: some View {
-        Table([root], children: \.outlineChildren, selection: $model.selectedIDs, sortOrder: $sortOrder) {
+        Table([root], children: \.outlineChildren, selection: $session.selectedIDs, sortOrder: $sortOrder) {
             TableColumn("Name", value: \.name) { node in
                 NameCell(node: node)
             }
@@ -44,7 +45,7 @@ struct OutlineView: View {
             }
             .width(min: 110, ideal: 150)
         }
-        .id("\(model.treeRevision)-\(model.sizeMode.rawValue)") // refresh on re-sort or size-mode change so the column header matches the toggle
+        .id("\(session.treeRevision)-\(model.sizeMode.rawValue)") // refresh on re-sort or size-mode change so the column header matches the toggle
         .contextMenu(forSelectionType: String.self) { ids in
             if let id = ids.first, let node = root.node(withID: id) {
                 NodeContextMenu(node: node)
@@ -57,7 +58,10 @@ struct OutlineView: View {
         }
         .onChange(of: sortOrder) { _, newValue in
             guard let first = newValue.first else { return }
-            model.sort = Self.nodeSort(from: first)
+            let sort = Self.nodeSort(from: first)
+            Task { @MainActor in
+                model.sort = sort
+            }
         }
     }
 

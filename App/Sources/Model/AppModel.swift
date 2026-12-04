@@ -47,10 +47,16 @@ final class AppModel: ObservableObject {
     @Published private(set) var comparisonOrder: [UUID] = []
 
     @Published var sizeMode: SizeMode = .allocated {
-        didSet { resortAll() }
+        didSet {
+            guard sizeMode != oldValue else { return }
+            Task { @MainActor in self.resortAll() }
+        }
     }
     @Published var sort = FileNodeSort(field: .size, ascending: false) {
-        didSet { resortAll() }
+        didSet {
+            guard sort != oldValue else { return }
+            Task { @MainActor in self.resortAll() }
+        }
     }
 
     @Published var fullDiskAccessGranted = true
@@ -63,7 +69,7 @@ final class AppModel: ObservableObject {
 
     private let chosenFoldersDefaultsKey = "SpaceMap.chosenFolders"
     private var sessionObservers: [String: AnyCancellable] = [:]
-    var comparisonObservers: [UUID: AnyCancellable] = [:]
+    private var comparisonObservers: [UUID: AnyCancellable] = [:]
 
     init() {
         let saved = UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey) ?? []
@@ -100,8 +106,9 @@ final class AppModel: ObservableObject {
     var selectedIDs: Set<String> {
         get { currentSession?.selectedIDs ?? [] }
         set {
-            currentSession?.selectedIDs = newValue
-            objectWillChange.send()
+            guard let session = currentSession, session.selectedIDs != newValue else { return }
+            // Don't publish on AppModel here: a Table binding can write this during a view update.
+            session.selectedIDs = newValue
         }
     }
 
@@ -159,17 +166,23 @@ final class AppModel: ObservableObject {
     /// Nested ObservableObjects don't notify views that observe only AppModel, so forward their changes.
     private func observe(_ session: ScanSession) {
         sessionObservers[session.id] = session.objectWillChange
-            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.objectWillChange.send()
+                // Defer so a session change that happens during a view update (for example a
+                // Table writing its selection) doesn't publish AppModel in the same turn.
+                let model = self
+                Task { @MainActor in
+                    model?.objectWillChange.send()
+                }
             }
     }
 
-    func observe(_ comparison: CompareSession) {
+    private func observe(_ comparison: CompareSession) {
         comparisonObservers[comparison.id] = comparison.objectWillChange
-            .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.objectWillChange.send()
+                let model = self
+                Task { @MainActor in
+                    model?.objectWillChange.send()
+                }
             }
     }
 
@@ -196,34 +209,67 @@ final class AppModel: ObservableObject {
         let sort = self.sort
         let mode = self.sizeMode
         let url = session.url
-        session.task = Task { [weak self, weak session] in
+        // Progress callbacks run on scanner worker threads and are @Sendable. Don't capture
+        // weak self / weak session (those bindings are `var`) in that closure — yield into
+        // a Sendable AsyncStream and hop back to the main actor to mutate the session.
+        session.task = Task { @MainActor [weak self] in
+            let model = self
+            let (stream, continuation) = AsyncStream<ScanProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let consumeProgress = Task { @MainActor in
+                for await progress in stream {
+                    model?.applyScanProgress(to: session, generation: generation, progress: progress)
+                }
+            }
+            defer { continuation.finish() }
             do {
                 let scanResult = try await DiskScanner().scan(root: url) { progress in
-                    Task { @MainActor [weak session] in
-                        guard let session, session.generation == generation, session.phase == .scanning else { return }
-                        session.progress = progress
-                    }
+                    continuation.yield(progress)
                 }
-                guard let session, session.generation == generation else { return }
-                scanResult.root.sortRecursively(sort, mode: mode)
-                session.result = scanResult
-                session.progress = scanResult.progress
-                session.scannedAt = Date()
-                if session.focusID == nil || scanResult.root.node(withID: session.focusID ?? "") == nil {
-                    session.focusID = scanResult.root.id
-                }
-                session.selectedIDs = session.selectedIDs.filter { scanResult.root.node(withID: $0) != nil }
-                session.treeRevision += 1
-                session.phase = .finished
-                self?.fullDiskAccessGranted = FullDiskAccess.isGranted()
+                continuation.finish()
+                await consumeProgress.value
+                model?.finishScan(session, generation: generation, result: scanResult, sort: sort, mode: mode)
             } catch is CancellationError {
-                guard let session, session.generation == generation else { return }
+                continuation.finish()
+                await consumeProgress.value
                 // Keep showing the previous result if there is one.
-                session.phase = session.result == nil ? .cancelled : .finished
+                model?.finishScanInterrupted(session, generation: generation, cancelled: true, message: nil)
             } catch {
-                guard let session, session.generation == generation else { return }
-                session.phase = session.result == nil ? .failed(error.localizedDescription) : .finished
+                let message = error.localizedDescription
+                continuation.finish()
+                await consumeProgress.value
+                model?.finishScanInterrupted(session, generation: generation, cancelled: false, message: message)
             }
+        }
+    }
+
+    private func applyScanProgress(to session: ScanSession, generation: Int, progress: ScanProgress) {
+        guard session.generation == generation, session.phase == .scanning else { return }
+        session.progress = progress
+    }
+
+    private func finishScan(_ session: ScanSession, generation: Int, result: ScanResult, sort: FileNodeSort, mode: SizeMode) {
+        guard session.generation == generation else { return }
+        result.root.sortRecursively(sort, mode: mode)
+        session.result = result
+        session.progress = result.progress
+        session.scannedAt = Date()
+        if session.focusID == nil || result.root.node(withID: session.focusID ?? "") == nil {
+            session.focusID = result.root.id
+        }
+        session.selectedIDs = session.selectedIDs.filter { result.root.node(withID: $0) != nil }
+        session.treeRevision += 1
+        session.phase = .finished
+        fullDiskAccessGranted = FullDiskAccess.isGranted()
+    }
+
+    private func finishScanInterrupted(_ session: ScanSession, generation: Int, cancelled: Bool, message: String?) {
+        guard session.generation == generation else { return }
+        if session.result != nil {
+            session.phase = .finished
+        } else if cancelled {
+            session.phase = .cancelled
+        } else {
+            session.phase = .failed(message ?? "Unknown error")
         }
     }
 
@@ -270,20 +316,17 @@ final class AppModel: ObservableObject {
     func setFocus(_ node: FileNode) {
         guard node.isDirectory, let session = currentSession else { return }
         session.focusID = node.id
-        objectWillChange.send()
     }
 
     func focusParent() {
         guard let session = currentSession, let focus = session.focus, let parent = focus.parent else { return }
         session.selectedIDs = [focus.id]
         session.focusID = parent.id
-        objectWillChange.send()
     }
 
     func select(_ node: FileNode?) {
         guard let session = currentSession else { return }
         session.selectedIDs = node.map { [$0.id] } ?? []
-        objectWillChange.send()
     }
 
     /// The selected item, or the treemap's focus folder when nothing is selected.
@@ -313,5 +356,123 @@ final class AppModel: ObservableObject {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(node.url.path, forType: .string)
+    }
+}
+
+
+extension AppModel {
+    /// Asks for two folders and starts a comparison.
+    func chooseFoldersToCompare() {
+        guard let left = pickFolder(message: "Choose the LEFT folder to compare") else { return }
+        guard let right = pickFolder(message: "Choose the RIGHT folder to compare") else { return }
+        startComparison(left: left, right: right)
+    }
+
+    private func pickFolder(message: String) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = message
+        guard panel.runModal() == .OK else { return nil }
+        return panel.url
+    }
+
+    func startComparison(left: URL, right: URL) {
+        let session = CompareSession(left: left, right: right)
+        comparisons[session.id] = session
+        comparisonOrder.append(session.id)
+        observe(session)
+        sidebarSelection = .compare(session.id)
+        detailMode = .compare(session.id)
+        runComparison(session)
+    }
+
+    var currentComparison: CompareSession? {
+        if case .compare(let id) = detailMode { return comparisons[id] }
+        return nil
+    }
+
+    func runComparison(_ session: CompareSession) {
+        session.task?.cancel()
+        session.generation += 1
+        let generation = session.generation
+        session.phase = .comparing
+        session.progress = CompareProgress()
+        let left = session.leftURL
+        let right = session.rightURL
+        let options = session.options
+
+        session.task = Task { @MainActor [weak self] in
+            let model = self
+            let (stream, continuation) = AsyncStream<CompareProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let consumeProgress = Task { @MainActor in
+                for await progress in stream {
+                    model?.applyCompareProgress(to: session, generation: generation, progress: progress)
+                }
+            }
+            defer { continuation.finish() }
+            do {
+                let result = try await FolderComparer().compare(left: left, right: right, options: options) { progress in
+                    continuation.yield(progress)
+                }
+                continuation.finish()
+                await consumeProgress.value
+                model?.finishComparison(session, generation: generation, result: result)
+            } catch is CancellationError {
+                continuation.finish()
+                await consumeProgress.value
+                model?.finishComparisonInterrupted(session, generation: generation, cancelled: true, message: nil)
+            } catch {
+                let message = error.localizedDescription
+                continuation.finish()
+                await consumeProgress.value
+                model?.finishComparisonInterrupted(session, generation: generation, cancelled: false, message: message)
+            }
+        }
+    }
+
+    private func applyCompareProgress(to session: CompareSession, generation: Int, progress: CompareProgress) {
+        guard session.generation == generation, session.phase == .comparing else { return }
+        session.progress = progress
+    }
+
+    private func finishComparison(_ session: CompareSession, generation: Int, result: CompareResult) {
+        guard session.generation == generation else { return }
+        session.result = result
+        session.phase = .finished
+        session.rebuildDisplayTree()
+    }
+
+    private func finishComparisonInterrupted(_ session: CompareSession, generation: Int, cancelled: Bool, message: String?) {
+        guard session.generation == generation else { return }
+        if session.result != nil {
+            session.phase = .finished
+        } else if cancelled {
+            session.phase = .cancelled
+        } else {
+            session.phase = .failed(message ?? "Unknown error")
+        }
+    }
+
+    func cancelComparison(_ session: CompareSession) {
+        session.task?.cancel()
+    }
+
+    func removeComparison(_ id: UUID) {
+        comparisons[id]?.task?.cancel()
+        comparisons[id] = nil
+        comparisonOrder.removeAll { $0 == id }
+        comparisonObservers[id] = nil
+        if sidebarSelection == .compare(id) {
+            sidebarSelection = nil
+            detailMode = .browse
+        }
+    }
+
+    func swapComparisonSides(_ session: CompareSession) {
+        swap(&session.leftURL, &session.rightURL)
+        runComparison(session)
     }
 }
