@@ -1,0 +1,64 @@
+# SpaceMap
+
+A native macOS disk-usage app: see which drives, folders and files are using space, in a sortable folder tree and a squarified treemap.
+
+**Status: M0 + M1 (first usable build).** Done: drives list, parallel scan with progress and cancel, sortable outline with sizes and "% of parent", treemap synced with the selection, drill-down and breadcrumbs, Reveal in Finder, Copy Path, "Size on Disk" / "File Size" toggle, Full Disk Access banner, and the About window. Next: pie chart and Move to Trash (M2), comparing two folders (M3), export and search (M4).
+
+## Build
+
+You need a Mac with Xcode 16 or later (macOS 14 Sonoma or later to run the app).
+
+```bash
+git clone https://github.com/sumeet2025/spacemap.git
+cd spacemap
+cp Config/Local.xcconfig.example Config/Local.xcconfig   # then set DEVELOPMENT_TEAM and SPACEMAP_BUNDLE_ID_PREFIX
+open SpaceMap.xcodeproj
+```
+
+Pick the **SpaceMap** scheme and **My Mac**, and press Run (⌘R). `SpaceMap.xcodeproj` is generated from `project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen); after changing `project.yml` or adding files, run `brew install xcodegen && xcodegen`.
+
+The app isn't sandboxed, because a whole-disk scanner can't live in the App Sandbox. For a complete scan of the startup disk, grant it **Full Disk Access** in System Settings → Privacy & Security → Full Disk Access, then rescan. Without it, protected folders (Mail, Messages, Safari, other users' folders, Time Machine backups) are shown with a lock and left out of the totals.
+
+| Path | What it is |
+|---|---|
+| `App/` | The SwiftUI macOS app: sidebar with drives, outline, treemap, status bar, About window. |
+| `SpaceMapKit/` | A Swift package with no UI: the parallel scanner, the file tree model and sorting, the squarified treemap layout, size formatting. Builds and tests on macOS and Linux (`swift test`). |
+| `project.yml`, `Config/` | The XcodeGen spec and build settings. Your signing team goes in the git-ignored `Config/Local.xcconfig`. |
+
+### Tests
+
+```bash
+cd SpaceMapKit
+swift test
+```
+
+## How it works
+
+- **Scanning.** `DiskScanner` walks folders with `opendir`/`readdir` and `lstat`, so symbolic links are never followed (a symlink shows as a leaf with its own tiny size). Directory listings run in parallel on a small pool of workers. Cancelling the scan stops the workers.
+- **Sizes.** Every item stores two sizes:
+  - **Size on Disk** (default): allocated blocks (`st_blocks` × 512), the space actually used.
+  - **File Size**: the content length (`st_size`).
+- **Hard links.** A file with several hard links is counted once in Size on Disk totals; the other names are marked with a link icon.
+- **Other volumes.** Folders that are mount points of other volumes (external drives, disk images, network shares) aren't entered; scan them from the sidebar.
+- **APFS firmlinks.** On the startup disk, folders such as `/Users` also appear under `/System/Volumes/Data`. The scanner reads `/usr/share/firmlinks` and skips the `/System/Volumes/Data/...` copies so nothing is counted twice.
+- **APFS clones.** Copies made by the Finder or `cp -c` can share storage. Like most disk tools, SpaceMap counts each clone's full allocated size, so totals can be a little higher than the space you'd free by deleting them. Clone-aware counting is a later option.
+- **Treemap.** The squarified treemap layout (Bruls, Huizing, van Wijk, 2000) lays out the children of the current folder, largest first, in a fixed palette. Click a tile to select it (it highlights in the outline too), double-click a folder tile to go into it, and use the breadcrumb bar or the back chevron to go up. Sizes at or below zero are left out.
+
+## Features in this build
+
+- Sidebar with mounted drives (used / total space and a usage bar) and folders you've chosen.
+- Scan any drive or folder, with live progress (items, bytes, current path) and Cancel.
+- Sortable outline: Name, Size, % of Parent (with a bar), Items, Modified. Click a column header to sort; every level of the tree is sorted.
+- Treemap of the current folder, with selection shared with the outline.
+- Reveal in Finder and Copy Path from the toolbar or right-click menus.
+- Size on Disk / File Size toggle.
+- Banner when Full Disk Access isn't granted, with a button to the Privacy settings.
+- About SpaceMap window (app menu) with my Nostr npub, a **Follow on Primal** QR code and a **Send a Zap** QR code, drawn with Core Image.
+
+## Privacy
+
+SpaceMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac, and nothing leaves it.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

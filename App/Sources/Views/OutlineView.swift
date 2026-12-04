@@ -1,0 +1,172 @@
+import SwiftUI
+import SpaceMapKit
+
+/// Sortable, hierarchical outline of the scanned tree.
+struct OutlineView: View {
+    @EnvironmentObject private var model: AppModel
+    let root: FileNode
+
+    @State private var sortOrder: [KeyPathComparator<FileNode>] = [
+        KeyPathComparator(\FileNode.allocatedSize, order: .reverse)
+    ]
+
+    var body: some View {
+        Table([root], children: \.outlineChildren, selection: $model.selectedIDs, sortOrder: $sortOrder) {
+            TableColumn("Name", value: \.name) { node in
+                NameCell(node: node)
+            }
+            .width(min: 180, ideal: 280)
+
+            TableColumn(model.sizeMode.title, sortUsing: sizeComparator) { node in
+                Text(SizeFormatter.string(node.size(model.sizeMode)))
+                    .monospacedDigit()
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 80, ideal: 100)
+
+            TableColumn("% of Parent", sortUsing: sizeComparator) { node in
+                PercentCell(fraction: node.parent == nil ? nil : node.fractionOfParent(model.sizeMode))
+            }
+            .width(min: 90, ideal: 120)
+
+            TableColumn("Items", value: \.itemCount) { node in
+                Text(node.isDirectory ? node.itemCount.formatted() : "")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 50, ideal: 70)
+
+            TableColumn("Modified", value: \.modificationSortDate) { node in
+                Text(node.modificationDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .width(min: 110, ideal: 150)
+        }
+        .id(model.treeRevision) // refresh when the model re-sorts the tree
+        .contextMenu(forSelectionType: String.self) { ids in
+            if let id = ids.first, let node = root.node(withID: id) {
+                NodeContextMenu(node: node)
+            }
+        } primaryAction: { ids in
+            // Double-click: focus a folder in the treemap.
+            if let id = ids.first, let node = root.node(withID: id), node.isDirectory {
+                model.setFocus(node)
+            }
+        }
+        .onChange(of: sortOrder) { _, newValue in
+            guard let first = newValue.first else { return }
+            model.sort = Self.nodeSort(from: first)
+        }
+    }
+
+    private var sizeComparator: KeyPathComparator<FileNode> {
+        model.sizeMode == .allocated
+            ? KeyPathComparator(\FileNode.allocatedSize)
+            : KeyPathComparator(\FileNode.logicalSize)
+    }
+
+    static func nodeSort(from comparator: KeyPathComparator<FileNode>) -> FileNodeSort {
+        let ascending = comparator.order == .forward
+        let field: FileNodeSortField
+        if comparator.keyPath == \FileNode.name {
+            field = .name
+        } else if comparator.keyPath == \FileNode.itemCount {
+            field = .itemCount
+        } else if comparator.keyPath == \FileNode.modificationSortDate {
+            field = .modificationDate
+        } else {
+            field = .size
+        }
+        return FileNodeSort(field: field, ascending: ascending)
+    }
+}
+
+extension FileNode {
+    /// Non-optional date so the Modified column can be sorted.
+    var modificationSortDate: Date { modificationDate ?? .distantPast }
+}
+
+struct NameCell: View {
+    let node: FileNode
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .foregroundStyle(node.isDirectory ? Color.accentColor : Color.secondary)
+                .frame(width: 16)
+            Text(node.name)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if !node.isReadable {
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(.orange)
+                    .help("Couldn't be read. Grant Full Disk Access to include it.")
+            }
+            if node.isSkippedMountPoint {
+                Image(systemName: "externaldrive.badge.xmark")
+                    .foregroundStyle(.secondary)
+                    .help("Another mounted volume. Not scanned; scan it from the sidebar.")
+            }
+            if node.isSkippedFirmlinkTwin {
+                Image(systemName: "link")
+                    .foregroundStyle(.secondary)
+                    .help("Already counted through its normal location (APFS firmlink).")
+            }
+            if node.isDuplicateHardLink {
+                Image(systemName: "link")
+                    .foregroundStyle(.secondary)
+                    .help("Hard link to a file already counted in this scan.")
+            }
+        }
+        .help(node.url.path)
+    }
+
+    private var symbol: String {
+        switch node.kind {
+        case .directory: return node.parent == nil ? "internaldrive" : "folder.fill"
+        case .file: return "doc"
+        case .symbolicLink: return "arrow.triangle.turn.up.right.diamond"
+        case .other: return "questionmark.square.dashed"
+        }
+    }
+}
+
+struct PercentCell: View {
+    let fraction: Double?
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let fraction {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.secondary.opacity(0.15))
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.accentColor.opacity(0.7))
+                            .frame(width: geo.size.width * CGFloat(min(1, max(0, fraction))))
+                    }
+                }
+                .frame(height: 8)
+                Text(SizeFormatter.percent(fraction))
+                    .monospacedDigit()
+                    .font(.caption)
+                    .frame(width: 44, alignment: .trailing)
+            }
+        }
+    }
+}
+
+struct NodeContextMenu: View {
+    @EnvironmentObject private var model: AppModel
+    let node: FileNode
+
+    var body: some View {
+        if node.isDirectory {
+            Button("Show in Treemap") { model.setFocus(node) }
+        }
+        Button("Reveal in Finder") { model.revealInFinder(node) }
+        Button("Copy Path") { model.copyPath(node) }
+    }
+}
