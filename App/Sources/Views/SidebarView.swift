@@ -16,6 +16,7 @@ struct SidebarView: View {
                     .tag(SidebarItem.volume(volume.url.path))
                 }
             }
+            AndroidSidebarSection(store: model.android)
             if !model.chosenFolders.isEmpty {
                 Section("Folders") {
                     ForEach(model.chosenFolders, id: \.path) { folder in
@@ -102,10 +103,11 @@ struct SidebarView: View {
                 Spacer()
                 Button {
                     model.refreshVolumes()
+                    model.android.refresh()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .help("Refresh drives")
+                .help("Refresh drives and phones")
                 Menu {
                     Toggle("Show Disk Images", isOn: $model.showDiskImages)
                 } label: {

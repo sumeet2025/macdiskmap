@@ -17,10 +17,20 @@ enum SidebarItem: Hashable {
     case volume(String) // volume path
     case folder(String) // chosen folder path
     case compare(UUID)  // a folder comparison
+    case android(String) // phone storage, by PhoneStorageRef.sessionKey
 
     var scanPath: String? {
         switch self {
         case .volume(let path), .folder(let path): return path
+        case .compare, .android: return nil
+        }
+    }
+
+    /// Key into `AppModel.sessions`.
+    var sessionKey: String? {
+        switch self {
+        case .volume(let path), .folder(let path): return URL(fileURLWithPath: path).standardizedFileURL.path // AppModel.key(forPath:)
+        case .android(let key): return key
         case .compare: return nil
         }
     }
@@ -71,16 +81,31 @@ final class AppModel: ObservableObject {
     private var sessionObservers: [String: AnyCancellable] = [:]
     private var comparisonObservers: [UUID: AnyCancellable] = [:]
 
+    /// Android phones connected over USB (MTP).
+    let android: AndroidDeviceStore
+    private var androidObserver: AnyCancellable?
+
     init() {
         let saved = UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey) ?? []
         chosenFolders = saved.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        android = AndroidDeviceStore()
+        androidObserver = android.objectWillChange
+            .sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in
+                    model?.objectWillChange.send()
+                }
+            }
+        android.keepUnpluggedPhone = { [weak self] phoneKey in
+            self?.sessions.keys.contains { $0.hasPrefix("mtp:\(phoneKey):") } ?? false
+        }
     }
 
     // MARK: Current browse session
 
     var currentSession: ScanSession? {
-        guard let path = sidebarSelection?.scanPath else { return nil }
-        return sessions[Self.key(forPath: path)]
+        guard let key = sidebarSelection?.sessionKey else { return nil }
+        return sessions[key]
     }
 
     static func key(forPath path: String) -> String {
@@ -122,7 +147,7 @@ final class AppModel: ObservableObject {
 
     /// The mounted volume that contains the current scan root (longest matching mount path).
     var currentVolume: VolumeInfo? {
-        guard let root = scanRoot else { return nil }
+        guard let root = scanRoot, root.isFileURL else { return nil }
         let path = root.standardizedFileURL.path
         return volumes
             .filter { Self.pathIsInside(path, root: $0.url.standardizedFileURL.path) }
@@ -156,6 +181,18 @@ final class AppModel: ObservableObject {
                 // finished / scanning / cancelled / failed: just show what's there.
             } else {
                 let session = ScanSession(url: url)
+                sessions[key] = session
+                observe(session)
+                startScan(session)
+            }
+        case .android(let key):
+            detailMode = .browse
+            if let session = sessions[key] {
+                if session.phase == .idle {
+                    startScan(session)
+                }
+            } else if let ref = android.ref(forSessionKey: key), let storage = android.storage(ref) {
+                let session = ScanSession(phone: ref, storage: storage)
                 sessions[key] = session
                 observe(session)
                 startScan(session)
@@ -209,6 +246,8 @@ final class AppModel: ObservableObject {
         let sort = self.sort
         let mode = self.sizeMode
         let url = session.url
+        let phone = session.phone
+        let phoneTarget = phone.flatMap { android.scanTarget(for: $0) }
         // Progress callbacks run on scanner worker threads and are @Sendable. Don't capture
         // weak self / weak session (those bindings are `var`) in that closure — yield into
         // a Sendable AsyncStream and hop back to the main actor to mutate the session.
@@ -222,8 +261,17 @@ final class AppModel: ObservableObject {
             }
             defer { continuation.finish() }
             do {
-                let scanResult = try await DiskScanner().scan(root: url) { progress in
-                    continuation.yield(progress)
+                let scanResult: ScanResult
+                if let phone {
+                    guard let target = phoneTarget else { throw MTPError.notConnected }
+                    scanResult = try await target.0.scan(storage: target.1, deviceKey: phone.phoneKey) { progress in
+                        continuation.yield(progress)
+                    }.result
+                    model?.android.refreshStorages(phone.phoneKey)
+                } else {
+                    scanResult = try await DiskScanner().scan(root: url) { progress in
+                        continuation.yield(progress)
+                    }
                 }
                 continuation.finish()
                 await consumeProgress.value
@@ -344,12 +392,33 @@ final class AppModel: ObservableObject {
 
     // MARK: File actions
 
+    /// Phone items aren't on a mounted volume, so Finder can't show them.
+    func canRevealInFinder(_ node: FileNode?) -> Bool {
+        node?.url.isFileURL ?? false
+    }
+
     func revealInFinder(_ node: FileNode) {
+        guard node.url.isFileURL else { return }
         NSWorkspace.shared.activateFileViewerSelecting([node.url])
     }
 
     func revealInFinder(url: URL) {
+        guard url.isFileURL else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// Removes an unplugged phone and its scans from the sidebar.
+    func forgetPhone(_ phoneKey: String) {
+        let prefix = "mtp:\(phoneKey):"
+        for key in sessions.keys where key.hasPrefix(prefix) {
+            sessions[key]?.task?.cancel()
+            sessions[key] = nil
+            sessionObservers[key] = nil
+        }
+        if let key = sidebarSelection?.sessionKey, key.hasPrefix(prefix) {
+            sidebarSelection = nil
+        }
+        android.forget(phoneKey)
     }
 
     func copyPath(_ node: FileNode) {

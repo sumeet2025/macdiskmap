@@ -60,12 +60,13 @@ struct ContentView: View {
                 } label: {
                     Label("Reveal in Finder", systemImage: "magnifyingglass")
                 }
-                .disabled(model.root == nil)
+                .disabled(!model.canRevealInFinder(model.actionTarget))
                 .help("Reveal the selected item in Finder")
             }
         }
         .onAppear {
             model.refreshVolumes()
+            model.android.start()
         }
     }
 

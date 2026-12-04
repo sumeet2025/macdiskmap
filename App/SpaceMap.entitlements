@@ -6,5 +6,9 @@
 	     For complete results, grant Full Disk Access in System Settings → Privacy &amp; Security. -->
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
+	<!-- Android phones are read over USB (MTP). Only enforced under the Hardened Runtime,
+	     but keeps phone access working if the app is notarized later. -->
+	<key>com.apple.security.device.usb</key>
+	<true/>
 </dict>
 </plist>

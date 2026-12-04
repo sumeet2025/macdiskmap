@@ -69,7 +69,7 @@ struct FullDiskAccessBanner: View {
     @State private var dismissed = false
 
     var body: some View {
-        if !dismissed && !model.fullDiskAccessGranted {
+        if !dismissed && !model.fullDiskAccessGranted && !model.isShowingPhone {
             HStack(spacing: 10) {
                 Image(systemName: "lock.shield")
                     .foregroundStyle(.orange)
@@ -118,7 +118,7 @@ struct WelcomeView: View {
                 .foregroundStyle(SpaceMapPalette.color(at: 0))
             Text("SpaceMap")
                 .font(.largeTitle.weight(.semibold))
-            Text("Pick a drive in the sidebar, or scan any folder, to see what's using space.")
+            Text("Pick a drive or Android phone in the sidebar, or scan any folder, to see what's using space.")
                 .foregroundStyle(.secondary)
             Button("Scan Folder…") {
                 model.chooseFolderAndScan()
@@ -192,7 +192,28 @@ struct ScanSummaryHeader: View {
                     }
                 }
             }
-            if model.sizeMode == .logical {
+            if let root = model.root, let storage = model.currentPhoneStorage {
+                Divider().frame(height: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(storage.displayName) used")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text(SizeFormatter.string(Int64(clamping: storage.usedBytes)))
+                            .font(.title3.weight(.semibold))
+                            .monospacedDigit()
+                        Text("of \(SizeFormatter.string(Int64(clamping: storage.maxCapacity)))")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if Int64(clamping: storage.usedBytes) > root.size(model.sizeMode) {
+                    Label("Apps and Android system files aren't visible over USB", systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .help("Android only shares user files (photos, downloads, documents, media) over File Transfer. App data, the OS and caches count toward used space but can't be listed, so the scanned total is usually smaller.")
+                }
+            }
+            if model.sizeMode == .logical && !model.isShowingPhone {
                 Label("File Size counts sparse files and APFS clones at full length", systemImage: "info.circle")
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -8,7 +8,14 @@ let package = Package(
         .library(name: "SpaceMapKit", targets: ["SpaceMapKit"]),
     ],
     targets: [
-        .target(name: "SpaceMapKit"),
+        .target(
+            name: "SpaceMapKit",
+            linkerSettings: [
+                // Android phones are read over MTP through IOUSBHost (Darwin only).
+                .linkedFramework("IOKit", .when(platforms: [.macOS])),
+                .linkedFramework("IOUSBHost", .when(platforms: [.macOS])),
+            ]
+        ),
         .testTarget(name: "SpaceMapKitTests", dependencies: ["SpaceMapKit"]),
     ]
 )

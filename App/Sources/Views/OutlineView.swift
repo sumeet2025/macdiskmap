@@ -170,7 +170,9 @@ struct NodeContextMenu: View {
         if node.isDirectory {
             Button("Show in Treemap") { model.setFocus(node) }
         }
-        Button("Reveal in Finder") { model.revealInFinder(node) }
+        if model.canRevealInFinder(node) {
+            Button("Reveal in Finder") { model.revealInFinder(node) }
+        }
         Button("Copy Path") { model.copyPath(node) }
     }
 }

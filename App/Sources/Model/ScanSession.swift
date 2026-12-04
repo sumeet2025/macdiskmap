@@ -4,9 +4,12 @@ import SpaceMapKit
 /// One scan of a drive or folder, kept so switching sidebar items doesn't rescan.
 @MainActor
 final class ScanSession: ObservableObject, Identifiable {
-    /// Standardized path of the scanned root.
+    /// Standardized path of the scanned root, or `PhoneStorageRef.sessionKey` for a phone.
     let id: String
     let url: URL
+    /// Set when this scans an Android phone's storage over MTP; `url` is then not a file URL.
+    let phone: PhoneStorageRef?
+    private let phoneStorageName: String?
 
     @Published var phase: ScanPhase = .idle
     @Published var result: ScanResult?
@@ -27,6 +30,15 @@ final class ScanSession: ObservableObject, Identifiable {
     init(url: URL) {
         self.url = url.standardizedFileURL
         self.id = self.url.path
+        self.phone = nil
+        self.phoneStorageName = nil
+    }
+
+    init(phone: PhoneStorageRef, storage: MTPStorageInfo) {
+        self.url = MTPLocation.url(deviceKey: phone.phoneKey, storage: storage)
+        self.id = phone.sessionKey
+        self.phone = phone
+        self.phoneStorageName = storage.displayName
     }
 
     var root: FileNode? { result?.root }
@@ -44,6 +56,7 @@ final class ScanSession: ObservableObject, Identifiable {
     }
 
     var displayName: String {
-        url.path == "/" ? "Startup Disk" : url.lastPathComponent
+        if let phoneStorageName { return phoneStorageName }
+        return url.path == "/" ? "Startup Disk" : url.lastPathComponent
     }
 }

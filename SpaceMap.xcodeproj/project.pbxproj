@@ -12,8 +12,10 @@
 		2696CAAFB9F0D340FDDDF0C1 /* SpaceMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 324B719C710A3D098907B7F1 /* SpaceMapApp.swift */; };
 		59F8A56DE93F4870859CA6E6 /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC2AEA1AE1754261FE303E75 /* AboutView.swift */; };
 		5FE5AE739553E3420C0105B9 /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E96EEB81CD0632A3A1435EED /* CompareView.swift */; };
+		50FD83DEB87CA3F4A360478B /* AndroidSidebarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F11839998A4CC2FE702536 /* AndroidSidebarViews.swift */; };
 		8A55954A605A8653B2A73F85 /* VolumeInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31FE2575309DDA73FEB0D7EB /* VolumeInfo.swift */; };
 		A1E3385C9EE282202633D7A3 /* ScanSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDB99886F11B94E7A2E5CC4D /* ScanSession.swift */; };
+		081A6FFC2480C18C9C423B2B /* AndroidDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2F844EFE912E07C58D34E7 /* AndroidDevices.swift */; };
 		A76BAF1400209A856FAEE5C4 /* QRCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83E59F2596D757AA4A8E043C /* QRCode.swift */; };
 		B9955195574172FA39D5E786 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4965D75149141656CEE6BD29 /* ContentView.swift */; };
 		BE660D032CA33444745F2A6A /* TreemapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F327732CFFE95860C7B18B /* TreemapView.swift */; };
@@ -41,8 +43,10 @@
 		AFEB510131E13D99A52C2763 /* SpaceMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SpaceMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DC2AEA1AE1754261FE303E75 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		E96EEB81CD0632A3A1435EED /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
+		C1F11839998A4CC2FE702536 /* AndroidSidebarViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidSidebarViews.swift; sourceTree = "<group>"; };
 		F0F327732CFFE95860C7B18B /* TreemapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TreemapView.swift; sourceTree = "<group>"; };
 		FDB99886F11B94E7A2E5CC4D /* ScanSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSession.swift; sourceTree = "<group>"; };
+		6A2F844EFE912E07C58D34E7 /* AndroidDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidDevices.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -126,6 +130,7 @@
 				A8B1F40ED57E85CE456E2174 /* AppModel.swift */,
 				392F592B0ADC52195EC6529A /* CompareSession.swift */,
 				FDB99886F11B94E7A2E5CC4D /* ScanSession.swift */,
+				6A2F844EFE912E07C58D34E7 /* AndroidDevices.swift */,
 				31FE2575309DDA73FEB0D7EB /* VolumeInfo.swift */,
 			);
 			path = Model;
@@ -136,6 +141,7 @@
 			children = (
 				DC2AEA1AE1754261FE303E75 /* AboutView.swift */,
 				E96EEB81CD0632A3A1435EED /* CompareView.swift */,
+				C1F11839998A4CC2FE702536 /* AndroidSidebarViews.swift */,
 				4965D75149141656CEE6BD29 /* ContentView.swift */,
 				1AD640F8186B73EC267CE9E2 /* OutlineView.swift */,
 				54185BCB2530EF4DF7C98907 /* SidebarView.swift */,
@@ -233,10 +239,12 @@
 				091FB234C8328145DB571D83 /* AppModel.swift in Sources */,
 				CB276D6F4E5335B820016456 /* CompareSession.swift in Sources */,
 				5FE5AE739553E3420C0105B9 /* CompareView.swift in Sources */,
+				50FD83DEB87CA3F4A360478B /* AndroidSidebarViews.swift in Sources */,
 				B9955195574172FA39D5E786 /* ContentView.swift in Sources */,
 				FD45C34087C7B8A5FAC0B6AC /* OutlineView.swift in Sources */,
 				A76BAF1400209A856FAEE5C4 /* QRCode.swift in Sources */,
 				A1E3385C9EE282202633D7A3 /* ScanSession.swift in Sources */,
+				081A6FFC2480C18C9C423B2B /* AndroidDevices.swift in Sources */,
 				06CA4A11B76CC47A5A7E0072 /* SidebarView.swift in Sources */,
 				2696CAAFB9F0D340FDDDF0C1 /* SpaceMapApp.swift in Sources */,
 				EA8B064F26B595511D358D0B /* StatusViews.swift in Sources */,

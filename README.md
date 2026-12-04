@@ -22,7 +22,7 @@ The app isn't sandboxed, because a whole-disk scanner can't live in the App Sand
 | Path | What it is |
 |---|---|
 | `App/` | The SwiftUI macOS app: sidebar with drives, outline, treemap, status bar, About window. |
-| `SpaceMapKit/` | A Swift package with no UI: the parallel scanner, the file tree model and sorting, the squarified treemap layout, size formatting. Builds and tests on macOS and Linux (`swift test`). |
+| `SpaceMapKit/` | A Swift package with no UI: the parallel scanner, the file tree model and sorting, the squarified treemap layout, size formatting, and the Android (MTP) reader. Builds and tests on macOS and Linux (`swift test`); the USB transport is macOS-only. |
 | `project.yml`, `Config/` | The XcodeGen spec and build settings. Your signing team goes in the git-ignored `Config/Local.xcconfig`. |
 
 ### Tests
@@ -42,6 +42,7 @@ swift test
 - **Other volumes.** Any folder whose device (`st_dev`) differs from the scan root's device is treated as a mount point of another volume and isn't entered, wherever it sits in the tree: external drives and disk images under `/Volumes`, cloud-storage/FUSE mounts inside your home folder, and mounted snapshots. Scan those volumes from the sidebar instead.
 - **APFS firmlinks.** On the startup disk, folders such as `/Users` also appear under `/System/Volumes/Data`. The scanner reads `/usr/share/firmlinks` and skips the `/System/Volumes/Data/...` copies so nothing is counted twice.
 - **APFS clones.** Copies made by the Finder or `cp -c` can share storage. Like most disk tools, SpaceMap counts each clone's full allocated size, so totals can be a little higher than the space you'd free by deleting them. Clone-aware counting is a later option.
+- **Android phones (MTP).** Phones don't mount as drives on a Mac; they speak MTP over USB. SpaceMap talks MTP itself, in Swift, through Apple's `IOUSBHost` framework: no kernel extension, no libusb, nothing to install. `SpaceMapKit/Sources/SpaceMapKit/MTP` has the protocol (containers, datasets, sessions) and `MTPScanner`, which walks a storage folder by folder and builds the same file tree as a disk scan. Each folder is listed with `GetObjectHandles`; for folders with several items, names, sizes, types and dates come from one `GetObjectPropList` request per property, and anything missing falls back to `GetObjectInfo`. Files over 4 GB get their 64-bit size with `GetObjectPropValue`. Only one app at a time can use a phone's MTP connection. The protocol layer is written from the MTP 1.1 and PTP (ISO 15740) specs; open-source MTP clients were used as references only.
 - **Treemap.** The squarified treemap layout (Bruls, Huizing, van Wijk, 2000) lays out the children of the current folder, largest first, in a fixed palette. Click a tile to select it (it highlights in the outline too), double-click a folder tile to go into it, and use the breadcrumb bar or the back chevron to go up. Sizes at or below zero are left out.
 
 ## Features in this build
@@ -56,11 +57,21 @@ swift test
 - Reveal in Finder and Copy Path from the toolbar or right-click menus.
 - Size on Disk / File Size toggle. Size on Disk is the default. File Size counts the full length of sparse files (such as `Docker.raw` and VM disk images) and each APFS clone, so it can add up to more than the disk holds.
 - Banner when Full Disk Access isn't granted, with a button to the Privacy settings.
+- **Android** section in the sidebar: plug in an Android phone and its storage (internal, and an SD card if there is one) appears with a usage bar. Pick it to scan it into the same outline and treemap, with progress, Cancel, cached results and Rescan. The sidebar tells you when the phone is locked (it reconnects by itself once you unlock it), not set to File Transfer, or in use by another app. Phone items can't be revealed in Finder. Right-click the phone to disconnect it so another app can use it.
 - About SpaceMap window (app menu) with my Nostr npub, a **Follow on Primal** QR code and a **Send a Zap** QR code, drawn with Core Image.
+
+## Scanning an Android phone
+
+1. Quit **Android File Transfer** (and its menu-bar helper, **Android File Transfer Agent**), **OpenMTP**, and any other phone-transfer app. Only one app at a time can use the phone's connection; if one is still running, SpaceMap says so and names it if it can.
+2. Unlock the phone and connect it with a USB data cable (some cables are charge-only).
+3. On the phone, tap the **Charging this device via USB** notification and choose **File Transfer** (sometimes called **Transferring files** or **MTP**). If you choose **Photo transfer (PTP)** instead, only photo folders are visible.
+4. The phone appears under **Android** in the sidebar. Click its storage to scan.
+
+If the phone shows **Unlock your phone**, unlock it and wait a few seconds. Android only shares the folders apps can see (photos, downloads, documents, media), not app data or the system, so the scanned total is usually smaller than the used space the phone reports. Sizes are file sizes; the phone doesn't report allocated blocks, so **Size on Disk** shows the same numbers.
 
 ## Privacy
 
-SpaceMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac, and nothing leaves it.
+SpaceMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac (and on an Android phone you connect), and nothing leaves it. It never writes to or deletes anything on a phone.
 
 ## License
 
