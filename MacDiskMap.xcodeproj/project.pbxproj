@@ -1,0 +1,472 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0241CD12A1842FAEB34B478B /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D99D10AA23466D629C6B4F5 /* SidebarView.swift */; };
+		09B0D27D905717224316BB7A /* AndroidSidebarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18575AC88CF2440DAD518F1 /* AndroidSidebarViews.swift */; };
+		2228080245250B41A5808D62 /* TreemapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1F5BA0A479089058B5C80A /* TreemapView.swift */; };
+		3BB7445F30E0C151FF23F9C1 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 416A1F7A05119C738F03D046 /* ContentView.swift */; };
+		3E36F4FA1DABFDCDB16EA4D0 /* OutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74D7AA02199016A6FB95FF8B /* OutlineView.swift */; };
+		44FEC3DCF718B61276895E38 /* QRCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 663AE9B746DB80B83BCFB296 /* QRCode.swift */; };
+		62833E4DA6EDAFEBB6D2946B /* AndroidDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F84229E00D231E1B89E7358 /* AndroidDevices.swift */; };
+		78170502E227741718E348E8 /* MacDiskMapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7C6F739EE5A7B30AED4FDE1F /* MacDiskMapKit */; };
+		901A86B511C98F76435AAA73 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EE2909CEA90AAC1AC3157CB /* AppModel.swift */; };
+		91A3E123DF07281D3C17174A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CEB8FF1BDBD79977B439D495 /* Assets.xcassets */; };
+		A66221F53D4F425EA069A3AF /* VolumeInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB043076F031494139FB5FE0 /* VolumeInfo.swift */; };
+		ACBEA3B67F58BDB08F34287D /* MacDiskMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3320AD43E203F8426ECB6A80 /* MacDiskMapApp.swift */; };
+		BF0F7D0F5C8843FB9DED5B5B /* CompareSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F7F02F0FE59A61886169A6 /* CompareSession.swift */; };
+		C0EE1937FAA27C285C110B6F /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2644C02816200111F0DA4B9 /* AboutView.swift */; };
+		E0B0CE46874F8BB79BED6394 /* StatusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733238D02048D669110AB677 /* StatusViews.swift */; };
+		E3917E1183FC9A33D33779BE /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B87606CA8908243509AAAA71 /* CompareView.swift */; };
+		F9AC308E21C5CEC181928621 /* ScanSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		00E78B8F4B21F27D45010A15 /* MacDiskMapKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MacDiskMapKit; path = MacDiskMapKit; sourceTree = SOURCE_ROOT; };
+		03F7F02F0FE59A61886169A6 /* CompareSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareSession.swift; sourceTree = "<group>"; };
+		05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSession.swift; sourceTree = "<group>"; };
+		1EE2909CEA90AAC1AC3157CB /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		283B246C68FFDF5F3515E462 /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
+		3320AD43E203F8426ECB6A80 /* MacDiskMapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDiskMapApp.swift; sourceTree = "<group>"; };
+		3D99D10AA23466D629C6B4F5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
+		416A1F7A05119C738F03D046 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		4F84229E00D231E1B89E7358 /* AndroidDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidDevices.swift; sourceTree = "<group>"; };
+		663AE9B746DB80B83BCFB296 /* QRCode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRCode.swift; sourceTree = "<group>"; };
+		733238D02048D669110AB677 /* StatusViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusViews.swift; sourceTree = "<group>"; };
+		74D7AA02199016A6FB95FF8B /* OutlineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineView.swift; sourceTree = "<group>"; };
+		7A1F5BA0A479089058B5C80A /* TreemapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TreemapView.swift; sourceTree = "<group>"; };
+		8722DD5835B7F1D7747CFFAF /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		B87606CA8908243509AAAA71 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
+		CB043076F031494139FB5FE0 /* VolumeInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeInfo.swift; sourceTree = "<group>"; };
+		CEB8FF1BDBD79977B439D495 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		DAE09B48079B9A45B3130630 /* MacDiskMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacDiskMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E2644C02816200111F0DA4B9 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
+		F18575AC88CF2440DAD518F1 /* AndroidSidebarViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidSidebarViews.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		B15B98230EC8F3A1E3318AF6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				78170502E227741718E348E8 /* MacDiskMapKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		16744DCB6451922332B80FD0 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				00E78B8F4B21F27D45010A15 /* MacDiskMapKit */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		2206E816F7EACD326D5021B7 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				3320AD43E203F8426ECB6A80 /* MacDiskMapApp.swift */,
+				C7DC9A28A90D3C5463AE50A1 /* Model */,
+				778FD2495CA11B530B18109A /* Support */,
+				60981DFE5777FB840F8CD40E /* Views */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		455D699418D695A616525A86 = {
+			isa = PBXGroup;
+			children = (
+				4957DA8B1564161D3F64A92E /* App */,
+				EE0B98D7C3F2957DF258ACEB /* Config */,
+				16744DCB6451922332B80FD0 /* Packages */,
+				45EC0E4A533C34179A791ED2 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		45EC0E4A533C34179A791ED2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				DAE09B48079B9A45B3130630 /* MacDiskMap.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		4957DA8B1564161D3F64A92E /* App */ = {
+			isa = PBXGroup;
+			children = (
+				654986FEB02B23277B125E88 /* Resources */,
+				2206E816F7EACD326D5021B7 /* Sources */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		60981DFE5777FB840F8CD40E /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				E2644C02816200111F0DA4B9 /* AboutView.swift */,
+				F18575AC88CF2440DAD518F1 /* AndroidSidebarViews.swift */,
+				B87606CA8908243509AAAA71 /* CompareView.swift */,
+				416A1F7A05119C738F03D046 /* ContentView.swift */,
+				74D7AA02199016A6FB95FF8B /* OutlineView.swift */,
+				3D99D10AA23466D629C6B4F5 /* SidebarView.swift */,
+				733238D02048D669110AB677 /* StatusViews.swift */,
+				7A1F5BA0A479089058B5C80A /* TreemapView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		654986FEB02B23277B125E88 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				CEB8FF1BDBD79977B439D495 /* Assets.xcassets */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		778FD2495CA11B530B18109A /* Support */ = {
+			isa = PBXGroup;
+			children = (
+				663AE9B746DB80B83BCFB296 /* QRCode.swift */,
+			);
+			path = Support;
+			sourceTree = "<group>";
+		};
+		C7DC9A28A90D3C5463AE50A1 /* Model */ = {
+			isa = PBXGroup;
+			children = (
+				4F84229E00D231E1B89E7358 /* AndroidDevices.swift */,
+				1EE2909CEA90AAC1AC3157CB /* AppModel.swift */,
+				03F7F02F0FE59A61886169A6 /* CompareSession.swift */,
+				05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */,
+				CB043076F031494139FB5FE0 /* VolumeInfo.swift */,
+			);
+			path = Model;
+			sourceTree = "<group>";
+		};
+		EE0B98D7C3F2957DF258ACEB /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				8722DD5835B7F1D7747CFFAF /* Base.xcconfig */,
+				283B246C68FFDF5F3515E462 /* Project.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		2CAEAF66288FF25FE960B44F /* MacDiskMap */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8917F069A6E27A76F416BBF8 /* Build configuration list for PBXNativeTarget "MacDiskMap" */;
+			buildPhases = (
+				74380D60FFE5A980F2009FC9 /* Sources */,
+				8848DAF53B1591D4BEDD8886 /* Resources */,
+				B15B98230EC8F3A1E3318AF6 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MacDiskMap;
+			packageProductDependencies = (
+				7C6F739EE5A7B30AED4FDE1F /* MacDiskMapKit */,
+			);
+			productName = MacDiskMap;
+			productReference = DAE09B48079B9A45B3130630 /* MacDiskMap.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AFD497AC0D8F534CB8491AC2 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					2CAEAF66288FF25FE960B44F = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 2CD250AC6919D3E54EAAEBA4 /* Build configuration list for PBXProject "MacDiskMap" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 455D699418D695A616525A86;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				3794110F8D9D2EA65989D700 /* XCLocalSwiftPackageReference "MacDiskMapKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 45EC0E4A533C34179A791ED2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				2CAEAF66288FF25FE960B44F /* MacDiskMap */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		8848DAF53B1591D4BEDD8886 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				91A3E123DF07281D3C17174A /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		74380D60FFE5A980F2009FC9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C0EE1937FAA27C285C110B6F /* AboutView.swift in Sources */,
+				62833E4DA6EDAFEBB6D2946B /* AndroidDevices.swift in Sources */,
+				09B0D27D905717224316BB7A /* AndroidSidebarViews.swift in Sources */,
+				901A86B511C98F76435AAA73 /* AppModel.swift in Sources */,
+				BF0F7D0F5C8843FB9DED5B5B /* CompareSession.swift in Sources */,
+				E3917E1183FC9A33D33779BE /* CompareView.swift in Sources */,
+				3BB7445F30E0C151FF23F9C1 /* ContentView.swift in Sources */,
+				ACBEA3B67F58BDB08F34287D /* MacDiskMapApp.swift in Sources */,
+				3E36F4FA1DABFDCDB16EA4D0 /* OutlineView.swift in Sources */,
+				44FEC3DCF718B61276895E38 /* QRCode.swift in Sources */,
+				F9AC308E21C5CEC181928621 /* ScanSession.swift in Sources */,
+				0241CD12A1842FAEB34B478B /* SidebarView.swift in Sources */,
+				E0B0CE46874F8BB79BED6394 /* StatusViews.swift in Sources */,
+				2228080245250B41A5808D62 /* TreemapView.swift in Sources */,
+				A66221F53D4F425EA069A3AF /* VolumeInfo.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		00628C25F8459A1B0194548A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8722DD5835B7F1D7747CFFAF /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = App/MacDiskMap.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MACDISKMAP_BUNDLE_ID_PREFIX).macdiskmap";
+				PRODUCT_NAME = MacDiskMap;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		34D16714500F591BC919EACE /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 283B246C68FFDF5F3515E462 /* Project.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B53663523F6D8082FCEB7D35 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 8722DD5835B7F1D7747CFFAF /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = App/MacDiskMap.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(MACDISKMAP_BUNDLE_ID_PREFIX).macdiskmap";
+				PRODUCT_NAME = MacDiskMap;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		C7BAA29FBA05BAD684D89CFB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 283B246C68FFDF5F3515E462 /* Project.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2CD250AC6919D3E54EAAEBA4 /* Build configuration list for PBXProject "MacDiskMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7BAA29FBA05BAD684D89CFB /* Debug */,
+				34D16714500F591BC919EACE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8917F069A6E27A76F416BBF8 /* Build configuration list for PBXNativeTarget "MacDiskMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B53663523F6D8082FCEB7D35 /* Debug */,
+				00628C25F8459A1B0194548A /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		3794110F8D9D2EA65989D700 /* XCLocalSwiftPackageReference "MacDiskMapKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = MacDiskMapKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		7C6F739EE5A7B30AED4FDE1F /* MacDiskMapKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MacDiskMapKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = AFD497AC0D8F534CB8491AC2 /* Project object */;
+}

@@ -1,5 +1,5 @@
-# XcodeGen spec: `brew install xcodegen && xcodegen` regenerates SpaceMap.xcodeproj.
-name: SpaceMap
+# XcodeGen spec: `brew install xcodegen && xcodegen` regenerates MacDiskMap.xcodeproj.
+name: MacDiskMap
 options:
   deploymentTarget:
     macOS: "14.0"
@@ -8,8 +8,8 @@ options:
   developmentLanguage: en
 
 packages:
-  SpaceMapKit:
-    path: SpaceMapKit
+  MacDiskMapKit:
+    path: MacDiskMapKit
 
 attributes:
   # Stops Xcode's "Update to recommended settings" warning from coming back after regeneration.
@@ -30,7 +30,7 @@ settings:
     STRING_CATALOG_GENERATE_SYMBOLS: YES
 
 targets:
-  SpaceMap:
+  MacDiskMap:
     type: application
     platform: macOS
     configFiles:
@@ -40,13 +40,13 @@ targets:
       - path: App/Sources
       - path: App/Resources
     dependencies:
-      - package: SpaceMapKit
+      - package: MacDiskMapKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(SPACEMAP_BUNDLE_ID_PREFIX).spacemap
-        PRODUCT_NAME: SpaceMap
+        PRODUCT_BUNDLE_IDENTIFIER: $(MACDISKMAP_BUNDLE_ID_PREFIX).macdiskmap
+        PRODUCT_NAME: MacDiskMap
         CODE_SIGN_STYLE: Automatic
-        CODE_SIGN_ENTITLEMENTS: App/SpaceMap.entitlements
+        CODE_SIGN_ENTITLEMENTS: App/MacDiskMap.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -56,7 +56,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleDisplayName: SpaceMap
+        CFBundleDisplayName: MacDiskMap
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.utilities

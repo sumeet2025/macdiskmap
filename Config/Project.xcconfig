@@ -1,8 +1,10 @@
-// Project-level build settings for SpaceMap.
+// Project-level build settings for MacDiskMap.
 // Put your own signing team and bundle ID prefix in Config/Local.xcconfig (git-ignored);
 // copy Config/Local.xcconfig.example to start.
 
 DEVELOPMENT_TEAM =
+// Kept so an existing Local.xcconfig that only sets SPACEMAP_BUNDLE_ID_PREFIX still works.
 SPACEMAP_BUNDLE_ID_PREFIX = org.example
+MACDISKMAP_BUNDLE_ID_PREFIX = $(SPACEMAP_BUNDLE_ID_PREFIX)
 
 #include? "Local.xcconfig"

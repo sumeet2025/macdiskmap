@@ -1,5 +1,5 @@
 import SwiftUI
-import SpaceMapKit
+import MacDiskMapKit
 
 /// "Android" sidebar section: each phone, then a row per storage (internal, SD card).
 struct AndroidSidebarSection: View {
@@ -109,7 +109,7 @@ struct AndroidPhoneHeader: View {
         case .notInFileTransfer:
             return MTPError.interfaceNotFound.localizedDescription
         case .locked:
-            return "Android doesn't share files until the phone is unlocked. SpaceMap checks again every few seconds."
+            return "Android doesn't share files until the phone is unlocked. MacDiskMap checks again every few seconds."
         default:
             return phone.name
         }

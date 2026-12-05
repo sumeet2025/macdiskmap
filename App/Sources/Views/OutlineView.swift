@@ -1,5 +1,5 @@
 import SwiftUI
-import SpaceMapKit
+import MacDiskMapKit
 
 /// Sortable, hierarchical outline of the scanned tree.
 struct OutlineView: View {

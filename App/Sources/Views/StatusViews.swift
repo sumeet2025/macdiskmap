@@ -1,6 +1,6 @@
 import SwiftUI
 import AppKit
-import SpaceMapKit
+import MacDiskMapKit
 
 /// Bottom status bar: scan totals, selected item, and a Full Disk Access reminder if needed.
 struct StatusBar: View {
@@ -132,7 +132,7 @@ struct UnreadablePathsSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Couldn't be read")
                 .font(.title3.weight(.semibold))
-            Text("These are the paths SpaceMap couldn't read. Grant the app Full Disk Access, then rescan, to include protected folders.")
+            Text("These are the paths MacDiskMap couldn't read. Grant the app Full Disk Access, then rescan, to include protected folders.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             ScrollView {
@@ -167,8 +167,8 @@ struct WelcomeView: View {
         VStack(spacing: 16) {
             Image(systemName: "square.grid.3x3.fill")
                 .font(.system(size: 56))
-                .foregroundStyle(SpaceMapPalette.color(at: 0))
-            Text("SpaceMap")
+                .foregroundStyle(MacDiskMapPalette.color(at: 0))
+            Text("MacDiskMap")
                 .font(.largeTitle.weight(.semibold))
             Text("Pick a drive or Android phone in the sidebar, or scan any folder, to see what's using space.")
                 .foregroundStyle(.secondary)

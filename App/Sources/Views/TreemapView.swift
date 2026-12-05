@@ -1,9 +1,9 @@
 import SwiftUI
-import SpaceMapKit
+import MacDiskMapKit
 
 /// Categorical palette in the style of the reference pie chart: magenta, teal, blue,
 /// orange, cream, red, grey. Shared by the treemap now and the pie chart (M2) later.
-enum SpaceMapPalette {
+enum MacDiskMapPalette {
     static let colors: [Color] = [
         Color(red: 0.85, green: 0.20, blue: 0.60), // magenta
         Color(red: 0.16, green: 0.62, blue: 0.60), // teal
@@ -94,7 +94,7 @@ private struct TreemapTileView: View {
         let showsLabel = rect.width > 60 && rect.height > 32
         ZStack(alignment: .topLeading) {
             Rectangle()
-                .fill(SpaceMapPalette.color(at: index))
+                .fill(MacDiskMapPalette.color(at: index))
             if isHovered && !isSelected {
                 Rectangle().fill(Color.white.opacity(0.15))
             }
@@ -114,7 +114,7 @@ private struct TreemapTileView: View {
                         .font(.caption2)
                         .monospacedDigit()
                 }
-                .foregroundStyle(SpaceMapPalette.labelColor(for: index))
+                .foregroundStyle(MacDiskMapPalette.labelColor(for: index))
                 .padding(4)
             }
             if isSelected {

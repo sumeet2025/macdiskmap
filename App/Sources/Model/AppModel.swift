@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
-import SpaceMapKit
+import MacDiskMapKit
 import Combine
 
 enum ScanPhase: Equatable {
@@ -75,13 +75,16 @@ final class AppModel: ObservableObject {
 
     @Published var fullDiskAccessGranted = true
     /// Mounted read-only disk images are hidden from the sidebar unless this is on.
-    @Published var showDiskImages = UserDefaults.standard.bool(forKey: "SpaceMap.showDiskImages") {
-        didSet { UserDefaults.standard.set(showDiskImages, forKey: "SpaceMap.showDiskImages") }
+    @Published var showDiskImages = AppModel.readShowDiskImages() {
+        didSet { UserDefaults.standard.set(showDiskImages, forKey: AppModel.showDiskImagesKey) }
     }
 
     var diskImageVolumes: [VolumeInfo] { volumes.filter(\.isDiskImage) }
 
-    private let chosenFoldersDefaultsKey = "SpaceMap.chosenFolders"
+    private static let showDiskImagesKey = "MacDiskMap.showDiskImages"
+    private static let legacyShowDiskImagesKey = "SpaceMap.showDiskImages"
+    private let chosenFoldersDefaultsKey = "MacDiskMap.chosenFolders"
+    private let legacyChosenFoldersKey = "SpaceMap.chosenFolders"
     private var sessionObservers: [String: AnyCancellable] = [:]
     private var comparisonObservers: [UUID: AnyCancellable] = [:]
 
@@ -90,7 +93,13 @@ final class AppModel: ObservableObject {
     private var androidObserver: AnyCancellable?
 
     init() {
-        let saved = UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey) ?? []
+        let saved = UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey)
+            ?? UserDefaults.standard.stringArray(forKey: legacyChosenFoldersKey)
+            ?? []
+        if UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey) == nil,
+           UserDefaults.standard.stringArray(forKey: legacyChosenFoldersKey) != nil {
+            UserDefaults.standard.set(saved, forKey: chosenFoldersDefaultsKey)
+        }
         chosenFolders = saved.map { URL(fileURLWithPath: $0, isDirectory: true) }
         android = AndroidDeviceStore()
         androidObserver = android.objectWillChange
@@ -110,6 +119,13 @@ final class AppModel: ObservableObject {
     var currentSession: ScanSession? {
         guard let key = sidebarSelection?.sessionKey else { return nil }
         return sessions[key]
+    }
+
+    private static func readShowDiskImages() -> Bool {
+        if UserDefaults.standard.object(forKey: showDiskImagesKey) != nil {
+            return UserDefaults.standard.bool(forKey: showDiskImagesKey)
+        }
+        return UserDefaults.standard.bool(forKey: legacyShowDiskImagesKey)
     }
 
     static func key(forPath path: String) -> String {

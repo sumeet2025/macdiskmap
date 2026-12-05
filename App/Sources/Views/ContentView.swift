@@ -1,5 +1,5 @@
 import SwiftUI
-import SpaceMapKit
+import MacDiskMapKit
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
@@ -97,9 +97,9 @@ struct ContentView: View {
 
     private var navigationTitle: String {
         if let root = model.scanRoot {
-            return "SpaceMap – \(root.path == "/" ? "Startup Disk" : root.lastPathComponent)"
+            return "MacDiskMap – \(root.path == "/" ? "Startup Disk" : root.lastPathComponent)"
         }
-        return "SpaceMap"
+        return "MacDiskMap"
     }
 }
 

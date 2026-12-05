@@ -1,5 +1,5 @@
 import Foundation
-import SpaceMapKit
+import MacDiskMapKit
 
 /// One scan of a drive or folder, kept so switching sidebar items doesn't rescan.
 @MainActor

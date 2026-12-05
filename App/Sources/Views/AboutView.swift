@@ -18,7 +18,7 @@ struct AboutView: View {
                     .resizable()
                     .frame(width: 64, height: 64)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("SpaceMap")
+                    Text("MacDiskMap")
                         .font(.title.weight(.semibold))
                     Text("Version \(version)")
                         .foregroundStyle(.secondary)

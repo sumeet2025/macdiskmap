@@ -1,6 +1,6 @@
 import Foundation
 import Combine
-import SpaceMapKit
+import MacDiskMapKit
 
 /// Where a phone scan reads from: one storage (internal or SD card) on one phone.
 struct PhoneStorageRef: Hashable, Sendable {
@@ -140,7 +140,7 @@ final class AndroidDeviceStore: ObservableObject {
         update(key) { $0.state = .connecting }
 
         Task { @MainActor [weak self] in
-            let outcome = await Self.open(interfaceID: interfaceID, label: "SpaceMap.MTP.\(key)")
+            let outcome = await Self.open(interfaceID: interfaceID, label: "MacDiskMap.MTP.\(key)")
             self?.finishConnect(key, attempt: attempt, outcome: outcome)
         }
     }

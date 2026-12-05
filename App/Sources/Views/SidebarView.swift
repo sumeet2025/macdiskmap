@@ -1,5 +1,5 @@
 import SwiftUI
-import SpaceMapKit
+import MacDiskMapKit
 
 struct SidebarView: View {
     @EnvironmentObject private var model: AppModel

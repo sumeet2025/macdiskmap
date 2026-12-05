@@ -1,6 +1,6 @@
 import SwiftUI
 import AppKit
-import SpaceMapKit
+import MacDiskMapKit
 
 /// Fixed column widths shared by the headers and the rows, so every pane lines up.
 private enum Col {

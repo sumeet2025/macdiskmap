@@ -1,6 +1,6 @@
 import Foundation
 import SwiftUI
-import SpaceMapKit
+import MacDiskMapKit
 
 enum ComparePhase: Equatable {
     case idle
