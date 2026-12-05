@@ -167,7 +167,7 @@ Apart from uninstalling apps you confirm, nothing is installed or changed on the
 
 ## About
 
-The About window (in the app menu) has my Nostr npub, a **Follow on Primal** QR code and a **Send a Zap** QR code.
+The About window (in the app menu) has my Nostr npub, a **Follow on Primal** QR code, a **Send a Zap** QR code, and a link to my X account, [@5um33t](https://x.com/5um33t). MacDiskMap is free and open source; if it helps you, a zap is welcome. Feedback and feature requests can go in [GitHub Issues](https://github.com/sumeet2025/macdiskmap/issues), or message me on Nostr or X.
 
 ## Privacy
 
