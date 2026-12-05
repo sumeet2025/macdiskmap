@@ -10,6 +10,8 @@ final class ScanSession: ObservableObject, Identifiable {
     /// Set when this scans an Android phone's storage over MTP; `url` is then not a file URL.
     let phone: PhoneStorageRef?
     private let phoneStorageName: String?
+    /// Set when this scans an iPhone/iPad's Camera Roll over AFC (read-only); `url` is then not a file URL.
+    let iosDeviceID: String?
 
     @Published var phase: ScanPhase = .idle
     @Published var result: ScanResult?
@@ -32,6 +34,7 @@ final class ScanSession: ObservableObject, Identifiable {
         self.id = self.url.path
         self.phone = nil
         self.phoneStorageName = nil
+        self.iosDeviceID = nil
     }
 
     init(phone: PhoneStorageRef, storage: MTPStorageInfo) {
@@ -39,6 +42,15 @@ final class ScanSession: ObservableObject, Identifiable {
         self.id = phone.sessionKey
         self.phone = phone
         self.phoneStorageName = storage.displayName
+        self.iosDeviceID = nil
+    }
+
+    init(iosDevice udid: String) {
+        self.url = IOSLocation.url(deviceKey: udid, name: "Camera Roll")
+        self.id = IOSDeviceEntry.cameraSessionKey(udid)
+        self.phone = nil
+        self.phoneStorageName = "Camera Roll"
+        self.iosDeviceID = udid
     }
 
     var root: FileNode? { result?.root }

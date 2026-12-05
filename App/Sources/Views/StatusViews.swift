@@ -70,7 +70,7 @@ struct FullDiskAccessBanner: View {
     @State private var dismissed = false
 
     var body: some View {
-        if !dismissed && !model.fullDiskAccessGranted && !model.isShowingPhone {
+        if !dismissed && !model.fullDiskAccessGranted && !model.isShowingPhone && !model.isShowingIOS {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Image(systemName: "lock.shield")

@@ -19,11 +19,14 @@ enum SidebarItem: Hashable {
     case compare(UUID)  // a folder comparison
     case android(String) // phone storage, by PhoneStorageRef.sessionKey
     case androidApps(String) // a phone's Apps view (USB debugging), by phone key
+    case iosDevice(String) // an iPhone/iPad's storage overview, by UDID
+    case iosApps(String) // an iPhone/iPad's Apps view, by UDID
+    case iosCamera(String) // an iPhone/iPad's Camera Roll scan, by IOSDeviceEntry.cameraSessionKey
 
     var scanPath: String? {
         switch self {
         case .volume(let path), .folder(let path): return path
-        case .compare, .android, .androidApps: return nil
+        case .compare, .android, .androidApps, .iosDevice, .iosApps, .iosCamera: return nil
         }
     }
 
@@ -31,8 +34,8 @@ enum SidebarItem: Hashable {
     var sessionKey: String? {
         switch self {
         case .volume(let path), .folder(let path): return URL(fileURLWithPath: path).standardizedFileURL.path // AppModel.key(forPath:)
-        case .android(let key): return key
-        case .compare, .androidApps: return nil
+        case .android(let key), .iosCamera(let key): return key
+        case .compare, .androidApps, .iosDevice, .iosApps: return nil
         }
     }
 }
@@ -42,6 +45,8 @@ enum DetailMode: Equatable {
     case browse
     case compare(UUID)
     case androidApps(String) // phone key
+    case iosOverview(String) // UDID
+    case iosApps(String) // UDID
 }
 
 @MainActor
@@ -93,6 +98,9 @@ final class AppModel: ObservableObject {
     /// Android phones connected over USB (MTP).
     let android: AndroidDeviceStore
     private var androidObserver: AnyCancellable?
+    /// iPhones and iPads connected over USB (usbmuxd). Read-only.
+    let ios: IOSDeviceStore
+    private var iosObserver: AnyCancellable?
 
     init() {
         let saved = UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey)
@@ -104,6 +112,7 @@ final class AppModel: ObservableObject {
         }
         chosenFolders = saved.map { URL(fileURLWithPath: $0, isDirectory: true) }
         android = AndroidDeviceStore()
+        ios = IOSDeviceStore()
         androidObserver = android.objectWillChange
             .sink { [weak self] _ in
                 let model = self
@@ -113,6 +122,16 @@ final class AppModel: ObservableObject {
             }
         android.keepUnpluggedPhone = { [weak self] phoneKey in
             self?.sessions.keys.contains { $0.hasPrefix("mtp:\(phoneKey):") } ?? false
+        }
+        iosObserver = ios.objectWillChange
+            .sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in
+                    model?.objectWillChange.send()
+                }
+            }
+        ios.keepUnpluggedDevice = { [weak self] udid in
+            self?.sessions[IOSDeviceEntry.cameraSessionKey(udid)] != nil
         }
     }
 
@@ -222,6 +241,26 @@ final class AppModel: ObservableObject {
                 observe(session)
                 startScan(session)
             }
+        case .iosDevice(let udid):
+            detailMode = .iosOverview(udid)
+            if let device = ios.device(udid), device.isConnected, device.usage == nil, device.state != .connecting {
+                ios.connect(udid)
+            }
+        case .iosApps(let udid):
+            detailMode = .iosApps(udid)
+            ios.loadApps(udid)
+        case .iosCamera(let key):
+            detailMode = .browse
+            if let session = sessions[key] {
+                if session.phase == .idle {
+                    startScan(session)
+                }
+            } else if let device = ios.device(forCameraSessionKey: key), device.isConnected {
+                let session = ScanSession(iosDevice: device.udid)
+                sessions[key] = session
+                observe(session)
+                startScan(session)
+            }
         }
     }
 
@@ -273,6 +312,8 @@ final class AppModel: ObservableObject {
         let url = session.url
         let phone = session.phone
         let phoneTarget = phone.flatMap { android.scanTarget(for: $0) }
+        let iosDevice = session.iosDeviceID
+        let iosService = ios.service
         // Progress callbacks run on scanner worker threads and are @Sendable. Don't capture
         // weak self / weak session (those bindings are `var`) in that closure — yield into
         // a Sendable AsyncStream and hop back to the main actor to mutate the session.
@@ -300,6 +341,10 @@ final class AppModel: ObservableObject {
                         continuation.yield(progress)
                     }.result
                     model?.android.refreshStorages(phone.phoneKey)
+                } else if let iosDevice {
+                    scanResult = try await IOSDeviceStore.scanCameraRoll(service: iosService, udid: iosDevice, rootURL: url) { progress in
+                        continuation.yield(progress)
+                    }
                 } else {
                     scanResult = try await DiskScanner().scan(root: url) { progress in
                         continuation.yield(progress)
@@ -457,6 +502,20 @@ final class AppModel: ObservableObject {
         android.forget(phoneKey)
     }
 
+    /// Removes an unplugged iPhone/iPad and its Camera Roll scan from the sidebar.
+    func forgetIOSDevice(_ udid: String) {
+        let key = IOSDeviceEntry.cameraSessionKey(udid)
+        sessions[key]?.task?.cancel()
+        sessions[key] = nil
+        sessionObservers[key] = nil
+        let selected = sidebarSelection
+        if selected == .iosDevice(udid) || selected == .iosApps(udid) || selected == .iosCamera(key) {
+            sidebarSelection = nil
+            detailMode = .browse
+        }
+        ios.forget(udid)
+    }
+
     func copyPath(_ node: FileNode) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
@@ -483,7 +542,7 @@ extension AppModel {
         case .android(let key):
             guard let ref = android.ref(forSessionKey: key) else { return nil }
             return CompareEndpoint.phone(ref)
-        case .compare, .androidApps:
+        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera:
             return nil
         }
     }
@@ -1094,6 +1153,8 @@ extension AppModel {
     /// Browse mode: the selected items in the current outline or treemap (multi-select).
     func beginBrowseDeletion() {
         guard !browseDeletionRunning, pendingBrowseDeletion == nil, let session = currentSession, session.phase == .finished else { return }
+        // iPhone access is read-only.
+        guard session.iosDeviceID == nil else { return }
         guard let root = session.root else { return }
         let ids = session.selectedIDs
         let nodes = ids.compactMap { root.node(withID: $0) }

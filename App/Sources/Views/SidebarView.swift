@@ -17,6 +17,7 @@ struct SidebarView: View {
                 }
             }
             AndroidSidebarSection(store: model.android)
+            IOSSidebarSection(store: model.ios)
             if !model.chosenFolders.isEmpty {
                 Section("Folders") {
                     ForEach(model.chosenFolders, id: \.path) { folder in
@@ -114,6 +115,7 @@ struct SidebarView: View {
                     Button {
                         model.refreshVolumes()
                         model.android.refresh()
+                        model.ios.refresh()
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }

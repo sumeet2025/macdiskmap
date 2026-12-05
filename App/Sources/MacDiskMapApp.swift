@@ -36,7 +36,7 @@ struct MacDiskMapApp: App {
                     }
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(model.currentComparison == nil && (model.selectedIDs.isEmpty || model.phase != .finished))
+                .disabled(model.currentComparison == nil && (model.selectedIDs.isEmpty || model.phase != .finished || model.isShowingIOS))
             }
             CommandMenu("View") {
                 Toggle("Show Disk Images", isOn: $model.showDiskImages)

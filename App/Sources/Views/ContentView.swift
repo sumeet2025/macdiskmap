@@ -72,7 +72,7 @@ struct ContentView: View {
                     } label: {
                         Label(model.isShowingPhone ? "Delete" : "Move to Trash", systemImage: "trash")
                     }
-                    .disabled(model.selectedIDs.isEmpty || model.isScanning || model.phase != .finished || model.browseDeletionRunning)
+                    .disabled(model.selectedIDs.isEmpty || model.isScanning || model.phase != .finished || model.browseDeletionRunning || model.isShowingIOS)
                     .help(model.isShowingPhone ? "Permanently delete the selected items from the phone (⌘⌫)" : "Move the selected items to the Trash (⌘⌫)")
                     .keyboardShortcut(.delete, modifiers: .command)
                 }
@@ -94,6 +94,7 @@ struct ContentView: View {
             Task { @MainActor in
                 model.refreshVolumes()
                 model.android.start()
+                model.ios.start()
             }
         }
     }
@@ -113,6 +114,10 @@ struct DetailView: View {
         VStack(spacing: 0) {
             if case .androidApps(let phoneKey) = model.detailMode {
                 PhoneAppsView(store: model.android, phoneKey: phoneKey)
+            } else if case .iosApps(let udid) = model.detailMode {
+                IOSAppsView(store: model.ios, udid: udid)
+            } else if case .iosOverview(let udid) = model.detailMode {
+                IOSDeviceOverviewView(store: model.ios, udid: udid)
             } else if case .compare = model.detailMode, let comparison = model.currentComparison {
                 CompareView(session: comparison)
             } else {

@@ -84,9 +84,19 @@ The Apps view lists each app's size, data and cache in a sortable table and a tr
 
 MacDiskMap speaks the adb protocol itself, so Android platform tools aren't required. It signs in with its own key, kept in `~/Library/Application Support/MacDiskMap/adbkey`; delete that file (and revoke USB debugging authorizations on the phone) to start over. If an adb server already holds the phone (from Android Studio or `adb`), MacDiskMap uses that `adb` instead. It looks in Homebrew (`brew install --cask android-platform-tools`), `~/Library/Android/sdk/platform-tools` and `ANDROID_HOME`. File Transfer and USB debugging can both be on at the same time.
 
+## iPhone and iPad (read-only)
+
+Plug in an iPhone or iPad with a cable, unlock it and tap **Trust** when it asks (if it doesn't ask, open Finder, click the device under Locations and trust it there). It appears under **iPhone** in the sidebar:
+
+- **The device row** shows used and total space; click it for the storage overview: total, used and free, split into Apps, App data, Photos & videos, System and Other.
+- **Apps** lists every installed app with its app size and its documents & data, in a sortable table and a treemap.
+- **Camera Roll** scans the photos and videos in DCIM into the usual outline and treemap, with cached results and Rescan. Items can't be revealed in Finder or deleted.
+
+Nothing is installed or changed on the device. MacDiskMap talks to macOS's own device service (usbmuxd) and uses the pairing macOS created when you tapped Trust: lockdownd for the storage figures (`com.apple.disk_usage`), installation_proxy `Browse` for app sizes, and AFC `ReadDirectory`/`GetFileInfo` for the Camera Roll. The protocol code is in `MacDiskMapKit/Sources/MacDiskMapKit/iOS` and is tested on Linux against a fake device. Lockdown switches an open connection to TLS part-way, which Network.framework can't do, so the TLS layer uses Secure Transport with the pairing certificate (imported into a throwaway keychain in the temporary folder, kept out of your keychain list). If that ever fails, MacDiskMap falls back to libimobiledevice's tools when they're installed (`brew install libimobiledevice ideviceinstaller`) for the overview and Apps; it never bundles them.
+
 ## Privacy
 
-MacDiskMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac (and on an Android phone you connect), and nothing leaves it. It only writes to or deletes anything on a phone, or on your Mac, when you confirm a Copy or Move in the Compare view. The Apps view never changes anything on the phone.
+MacDiskMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac (and on an Android phone, iPhone or iPad you connect), and nothing leaves it. It only writes to or deletes anything on a phone, or on your Mac, when you confirm a Copy or Move in the Compare view. The Apps views never change anything on a phone, and nothing is ever written to an iPhone or iPad.
 
 ## License
 

@@ -199,15 +199,17 @@ struct NodeContextMenu: View {
             Button("Reveal in Finder") { model.revealInFinder(node) }
         }
         Button("Copy Path") { model.copyPath(node) }
-        Divider()
-        Button(model.isShowingPhone ? "Delete from Phone…" : "Move to Trash…") {
-            if !selectedIDs.isEmpty, let session = model.currentSession {
-                session.selectedIDs = selectedIDs
-            } else if let session = model.currentSession, session.selectedIDs.isEmpty {
-                session.selectedIDs = [node.id]
+        if !model.isShowingIOS {
+            Divider()
+            Button(model.isShowingPhone ? "Delete from Phone…" : "Move to Trash…") {
+                if !selectedIDs.isEmpty, let session = model.currentSession {
+                    session.selectedIDs = selectedIDs
+                } else if let session = model.currentSession, session.selectedIDs.isEmpty {
+                    session.selectedIDs = [node.id]
+                }
+                model.beginBrowseDeletion()
             }
-            model.beginBrowseDeletion()
+            .keyboardShortcut(.delete, modifiers: .command)
         }
-        .keyboardShortcut(.delete, modifiers: .command)
     }
 }
