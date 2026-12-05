@@ -429,33 +429,107 @@ final class AppModel: ObservableObject {
 }
 
 
+/// What a comparison reports while it reads its sides and compares them.
+private enum CompareUpdate: Sendable {
+    case left(ScanProgress)
+    case right(ScanProgress)
+    case compare(CompareProgress)
+}
+
 extension AppModel {
-    /// Asks for two folders and starts a comparison.
+    // MARK: Sides
+
+    /// The endpoint a sidebar row stands for, if it can be compared.
+    func endpoint(for item: SidebarItem) -> CompareEndpoint? {
+        switch item {
+        case .volume(let path), .folder(let path):
+            return CompareEndpoint.folder(URL(fileURLWithPath: path, isDirectory: true))
+        case .android(let key):
+            guard let ref = android.ref(forSessionKey: key) else { return nil }
+            return CompareEndpoint.phone(ref)
+        case .compare:
+            return nil
+        }
+    }
+
+    func displayName(for endpoint: CompareEndpoint) -> String {
+        switch endpoint {
+        case .folder(let url):
+            let key = Self.key(for: url)
+            if let volume = volumes.first(where: { Self.key(for: $0.url) == key }) { return volume.name }
+            return key == "/" ? "Startup Disk" : url.lastPathComponent
+        case .phone(let ref):
+            let phoneName = android.phone(ref.phoneKey)?.name
+            let storageName = android.storage(ref)?.displayName
+            let parts = [phoneName, storageName].compactMap { $0 }
+            return parts.isEmpty ? "Phone" : parts.joined(separator: " – ")
+        }
+    }
+
+    func displayPath(for endpoint: CompareEndpoint) -> String {
+        switch endpoint {
+        case .folder(let url):
+            return url.standardizedFileURL.path
+        case .phone(let ref):
+            let storageName = android.storage(ref)?.displayName ?? "storage"
+            return "On the phone · \(storageName)"
+        }
+    }
+
+    // MARK: Creating and editing comparisons
+
+    /// Opens a new comparison. The left side starts as whatever is selected in the sidebar; both
+    /// sides are chosen at the top of the comparison.
     func chooseFoldersToCompare() {
-        guard let left = pickFolder(message: "Choose the LEFT folder to compare") else { return }
-        guard let right = pickFolder(message: "Choose the RIGHT folder to compare") else { return }
-        startComparison(left: left, right: right)
-    }
-
-    private func pickFolder(message: String) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        panel.message = message
-        guard panel.runModal() == .OK else { return nil }
-        return panel.url
-    }
-
-    func startComparison(left: URL, right: URL) {
-        let session = CompareSession(left: left, right: right)
+        let session = CompareSession()
+        if let item = sidebarSelection, let endpoint = endpoint(for: item) {
+            session.left = endpoint
+            session.leftName = displayName(for: endpoint)
+        }
         comparisons[session.id] = session
         comparisonOrder.append(session.id)
         observe(session)
         sidebarSelection = .compare(session.id)
         detailMode = .compare(session.id)
-        runComparison(session)
+    }
+
+    /// Puts a folder, drive or phone storage on one side. Starts comparing once both sides are set.
+    func setEndpoint(_ endpoint: CompareEndpoint, side: PaneSide, in session: CompareSession) {
+        guard !session.transferRunning else { return }
+        session.task?.cancel()
+        session.generation += 1
+        let name = displayName(for: endpoint)
+        if side == .left {
+            session.left = endpoint
+            session.leftName = name
+            session.leftScannedAt = nil
+            session.leftFromCache = false
+        } else {
+            session.right = endpoint
+            session.rightName = name
+            session.rightScannedAt = nil
+            session.rightFromCache = false
+        }
+        session.result = nil
+        session.selectedIDs = []
+        session.anchorID = nil
+        session.expanded = []
+        session.phase = .idle
+        session.notice = nil
+        session.rebuildRows()
+        if session.canCompare { runComparison(session) }
+    }
+
+    /// Asks for a folder with the standard open panel.
+    func chooseFolder(for side: PaneSide, in session: CompareSession) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the \(side.title.uppercased()) folder to compare"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        setEndpoint(CompareEndpoint.folder(url.standardizedFileURL), side: side, in: session)
     }
 
     var currentComparison: CompareSession? {
@@ -463,28 +537,117 @@ extension AppModel {
         return nil
     }
 
-    func runComparison(_ session: CompareSession) {
+    // MARK: Comparing
+
+    /// A private copy of a finished scan the comparison can read from any thread, if there is one
+    /// worth using: a phone's scan whatever its age, a folder's if it's recent.
+    private func cachedScan(for endpoint: CompareEndpoint) -> (root: FileNode, at: Date)? {
+        let key: String
+        let maxAge: TimeInterval
+        switch endpoint {
+        case .folder(let url):
+            key = Self.key(for: url)
+            maxAge = 600
+        case .phone(let ref):
+            key = ref.sessionKey
+            maxAge = .infinity
+        }
+        guard let session = sessions[key], session.phase == .finished,
+              let root = session.root, let at = session.scannedAt,
+              Date().timeIntervalSince(at) < maxAge else { return nil }
+        return (root.snapshot(), at)
+    }
+
+    /// Scans on the compared side's behalf when no recent scan exists.
+    nonisolated private static func loadSide(endpoint: CompareEndpoint, cachedRoot: FileNode?,
+                                             phoneConnection: MTPConnection?, phoneStorage: MTPStorageInfo?,
+                                             update: @escaping @Sendable (ScanProgress) -> Void) async throws -> (root: FileNode, scan: ScanResult?) {
+        if let cachedRoot { return (cachedRoot, nil) }
+        switch endpoint {
+        case .folder(let url):
+            let result = try await DiskScanner().scan(root: url) { progress in
+                update(progress)
+            }
+            return (result.root, result)
+        case .phone(let ref):
+            guard let phoneConnection, let phoneStorage else { throw MTPError.notConnected }
+            let outcome = try await phoneConnection.scan(storage: phoneStorage, deviceKey: ref.phoneKey) { progress in
+                update(progress)
+            }
+            return (outcome.result.root, outcome.result)
+        }
+    }
+
+    /// Hands a scan made for a comparison to the sidebar's session for the same place, so browsing
+    /// sees it too.
+    private func publishScan(_ result: ScanResult, for endpoint: CompareEndpoint) {
+        let key: String
+        switch endpoint {
+        case .folder(let url): key = Self.key(for: url)
+        case .phone(let ref): key = ref.sessionKey
+        }
+        guard let session = sessions[key], session.phase != .scanning else { return }
+        session.generation += 1
+        finishScan(session, generation: session.generation, result: result, sort: sort, mode: sizeMode)
+    }
+
+    /// Reads both sides (using recent scans where there are some) and compares them. `rescan` names
+    /// sides that must be read again, for example after a transfer changed them.
+    func runComparison(_ session: CompareSession, rescan: Set<PaneSide> = []) {
+        guard let left = session.left, let right = session.right else { return }
         session.task?.cancel()
         session.generation += 1
         let generation = session.generation
         session.phase = .comparing
+        session.stage = .scanning
         session.progress = CompareProgress()
-        let left = session.leftURL
-        let right = session.rightURL
+        session.leftScan = nil
+        session.rightScan = nil
         let options = session.options
+
+        let leftCached = rescan.contains(.left) ? nil : cachedScan(for: left)
+        let rightCached = rescan.contains(.right) ? nil : cachedScan(for: right)
+        session.leftScannedAt = leftCached?.at
+        session.rightScannedAt = rightCached?.at
+        session.leftFromCache = leftCached != nil
+        session.rightFromCache = rightCached != nil
+
+        let leftPhone = left.phoneRef.flatMap { android.scanTarget(for: $0) }
+        let rightPhone = right.phoneRef.flatMap { android.scanTarget(for: $0) }
 
         session.task = Task { @MainActor [weak self] in
             let model = self
-            let (stream, continuation) = AsyncStream<CompareProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let (stream, continuation) = AsyncStream<CompareUpdate>.makeStream(bufferingPolicy: .bufferingNewest(8))
             let consumeProgress = Task { @MainActor in
-                for await progress in stream {
-                    model?.applyCompareProgress(to: session, generation: generation, progress: progress)
+                for await update in stream {
+                    model?.applyCompareUpdate(to: session, generation: generation, update: update)
                 }
             }
             defer { continuation.finish() }
             do {
-                let result = try await FolderComparer().compare(left: left, right: right, options: options) { progress in
-                    continuation.yield(progress)
+                async let leftLoad = Self.loadSide(endpoint: left, cachedRoot: leftCached?.root,
+                                                   phoneConnection: leftPhone?.0, phoneStorage: leftPhone?.1) { progress in
+                    continuation.yield(.left(progress))
+                }
+                async let rightLoad = Self.loadSide(endpoint: right, cachedRoot: rightCached?.root,
+                                                    phoneConnection: rightPhone?.0, phoneStorage: rightPhone?.1) { progress in
+                    continuation.yield(.right(progress))
+                }
+                let leftLoaded = try await leftLoad
+                let rightLoaded = try await rightLoad
+
+                // A comparison reads its own copy: publishing a scan to the sidebar sorts it in place.
+                let leftTree = leftLoaded.scan != nil ? leftLoaded.root.snapshot() : leftLoaded.root
+                let rightTree = rightLoaded.scan != nil ? rightLoaded.root.snapshot() : rightLoaded.root
+                let now = Date()
+                if let scan = leftLoaded.scan { model?.publishScan(scan, for: left) }
+                if let scan = rightLoaded.scan { model?.publishScan(scan, for: right) }
+                model?.beginComparingStage(session, generation: generation,
+                                           leftAt: leftLoaded.scan != nil ? now : leftCached?.at,
+                                           rightAt: rightLoaded.scan != nil ? now : rightCached?.at)
+
+                let result = try await FolderComparer().compare(leftTree: leftTree, rightTree: rightTree, options: options) { progress in
+                    continuation.yield(.compare(progress))
                 }
                 continuation.finish()
                 await consumeProgress.value
@@ -502,22 +665,38 @@ extension AppModel {
         }
     }
 
-    private func applyCompareProgress(to session: CompareSession, generation: Int, progress: CompareProgress) {
+    private func applyCompareUpdate(to session: CompareSession, generation: Int, update: CompareUpdate) {
         guard session.generation == generation, session.phase == .comparing else { return }
-        session.progress = progress
+        switch update {
+        case .left(let progress): session.leftScan = progress
+        case .right(let progress): session.rightScan = progress
+        case .compare(let progress): session.progress = progress
+        }
+    }
+
+    private func beginComparingStage(_ session: CompareSession, generation: Int, leftAt: Date?, rightAt: Date?) {
+        guard session.generation == generation else { return }
+        session.stage = .comparing
+        session.leftScan = nil
+        session.rightScan = nil
+        session.leftScannedAt = leftAt
+        session.rightScannedAt = rightAt
     }
 
     private func finishComparison(_ session: CompareSession, generation: Int, result: CompareResult) {
         guard session.generation == generation else { return }
         session.result = result
         session.phase = .finished
-        session.rebuildDisplayTree()
+        session.selectedIDs = session.selectedIDs.filter { session.node(withID: $0) != nil }
+        if session.expanded.isEmpty { session.expandTopLevelDifferences() }
+        session.rebuildRows()
     }
 
     private func finishComparisonInterrupted(_ session: CompareSession, generation: Int, cancelled: Bool, message: String?) {
         guard session.generation == generation else { return }
         if session.result != nil {
             session.phase = .finished
+            if let message { session.notice = "Couldn't refresh the comparison: \(message)" }
         } else if cancelled {
             session.phase = .cancelled
         } else {
@@ -531,6 +710,8 @@ extension AppModel {
 
     func removeComparison(_ id: UUID) {
         comparisons[id]?.task?.cancel()
+        comparisons[id]?.transferCancel?.set()
+        comparisons[id]?.transferTask?.cancel()
         comparisons[id] = nil
         comparisonOrder.removeAll { $0 == id }
         comparisonObservers[id] = nil
@@ -541,8 +722,196 @@ extension AppModel {
     }
 
     func swapComparisonSides(_ session: CompareSession) {
-        swap(&session.leftURL, &session.rightURL)
-        runComparison(session)
+        guard !session.transferRunning else { return }
+        swap(&session.left, &session.right)
+        swap(&session.leftName, &session.rightName)
+        swap(&session.leftScannedAt, &session.rightScannedAt)
+        swap(&session.leftFromCache, &session.rightFromCache)
+        session.selectedIDs = []
+        session.anchorID = nil
+        session.expanded = []
+        if session.canCompare {
+            runComparison(session)
+        } else {
+            session.result = nil
+            session.phase = .idle
+            session.rebuildRows()
+        }
+    }
+
+    // MARK: Copy and move
+
+    /// Why a transfer can't start, or nil.
+    private func transferProblem(_ session: CompareSession, from source: CompareEndpoint, to target: CompareEndpoint) -> String? {
+        if let a = source.phoneRef, let b = target.phoneRef, a.phoneKey != b.phoneKey {
+            return "Copying from one phone straight to another isn't supported. Copy to the Mac first."
+        }
+        for endpoint in [source, target] {
+            if let ref = endpoint.phoneRef, android.scanTarget(for: ref) == nil {
+                return "The phone isn't connected. Unlock it, choose File Transfer, and click Connect."
+            }
+        }
+        return nil
+    }
+
+    /// Works out what copying or moving the selected rows would do and asks the user to confirm.
+    func beginTransfer(_ session: CompareSession, direction: TransferDirection, kind: TransferKind) {
+        guard session.phase == .finished, !session.transferRunning, session.pending == nil else { return }
+        guard let left = session.left, let right = session.right else { return }
+        let nodes = session.selectedNodes
+        guard !nodes.isEmpty else {
+            session.notice = "Select one or more items first."
+            return
+        }
+        let source = direction == .leftToRight ? left : right
+        let target = direction == .leftToRight ? right : left
+        if let problem = transferProblem(session, from: source, to: target) {
+            session.notice = problem
+            return
+        }
+        let plan = TransferPlanner.plan(nodes: nodes, direction: direction, kind: kind)
+        if plan.items.isEmpty && plan.blocked.isEmpty {
+            session.notice = plan.identicalCount > 0 ? "Those items are already identical on both sides."
+                                                    : "Nothing to \(kind == .copy ? "copy" : "move") from that side."
+            return
+        }
+        session.notice = nil
+        session.pending = PendingTransfer(plan: plan, resolutions: [:],
+                                          sourceName: direction == .leftToRight ? session.leftName : session.rightName,
+                                          targetName: direction == .leftToRight ? session.rightName : session.leftName,
+                                          sourceIsPhone: source.isPhone, targetIsPhone: target.isPhone)
+    }
+
+    func cancelPendingTransfer(_ session: CompareSession) {
+        session.pending = nil
+    }
+
+    /// The user confirmed the sheet: run it.
+    func confirmTransfer(_ session: CompareSession) {
+        guard let pending = session.pending, !session.transferRunning,
+              let left = session.left, let right = session.right else { return }
+        session.pending = nil
+        let plan = pending.plan
+        let resolutions = pending.resolutions
+        let source = plan.direction == .leftToRight ? left : right
+        let target = plan.direction == .leftToRight ? right : left
+        let sourceSide: PaneSide = plan.direction == .leftToRight ? .left : .right
+
+        var connection: MTPConnection?
+        var storageIDs: [UInt32] = []
+        for endpoint in [source, target] {
+            if let ref = endpoint.phoneRef {
+                guard let phone = android.scanTarget(for: ref) else {
+                    session.notice = "The phone isn't connected."
+                    return
+                }
+                connection = phone.0
+                storageIDs.append(ref.storageID)
+            }
+        }
+
+        let cancel = TransferCancel()
+        session.transferCancel = cancel
+        session.transferRunning = true
+        session.transferKind = plan.kind
+        session.transferProgress = TransferProgress()
+        session.notice = nil
+
+        let phoneConnection = connection
+        let phoneStorageIDs = storageIDs
+        session.transferTask = Task { @MainActor [weak self] in
+            let model = self
+            let (stream, continuation) = AsyncStream<TransferProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
+            let consumeProgress = Task { @MainActor in
+                for await progress in stream {
+                    session.transferProgress = progress
+                    // Coalesce: at most about ten updates a second.
+                    try? await Task.sleep(nanoseconds: 100_000_000)
+                }
+            }
+            var report = TransferReport()
+            do {
+                report = try await Self.executeTransfer(plan: plan, resolutions: resolutions, source: source, target: target,
+                                                        phoneConnection: phoneConnection, phoneStorageIDs: phoneStorageIDs,
+                                                        cancel: cancel) { progress in
+                    continuation.yield(progress)
+                }
+            } catch is CancellationError {
+                report.cancelled = true
+            } catch {
+                report.failures.append(TransferFailure(relativePath: "", message: error.localizedDescription))
+            }
+            continuation.finish()
+            await consumeProgress.value
+            model?.finishTransfer(session, plan: plan, report: report, sourceSide: sourceSide)
+        }
+    }
+
+    func cancelTransfer(_ session: CompareSession) {
+        session.transferCancel?.set()
+        session.transferTask?.cancel()
+    }
+
+    /// Runs the engine off the main thread: on the phone connection's queue when a phone is involved.
+    nonisolated private static func executeTransfer(plan: TransferPlan, resolutions: [String: ConflictResolution],
+                                                    source: CompareEndpoint, target: CompareEndpoint,
+                                                    phoneConnection: MTPConnection?, phoneStorageIDs: [UInt32],
+                                                    cancel: TransferCancel,
+                                                    progress: @escaping @Sendable (TransferProgress) -> Void) async throws -> TransferReport {
+        let kind = plan.kind
+        func run(_ phones: [UInt32: PhoneTransferEndpoint], _ phoneCancelled: () -> Bool) -> TransferReport {
+            func endpoint(_ side: CompareEndpoint) -> TransferEndpoint? {
+                switch side {
+                case .folder(let url): return LocalTransferEndpoint(root: url)
+                case .phone(let ref): return phones[ref.storageID]
+                }
+            }
+            guard let from = endpoint(source), let to = endpoint(target) else {
+                var report = TransferReport()
+                report.failures.append(TransferFailure(relativePath: "", message: "The phone isn't connected."))
+                return report
+            }
+            let engine = TransferEngine(kind: kind, source: from, target: to)
+            return engine.run(plan: plan, resolutions: resolutions, progress: progress) {
+                cancel.isSet || phoneCancelled()
+            }
+        }
+        if let phoneConnection {
+            return try await phoneConnection.withPhoneEndpoints(storageIDs: phoneStorageIDs) { phones, isCancelled in
+                run(phones, isCancelled)
+            }
+        }
+        return await Task.detached(priority: .userInitiated) {
+            run([:], { false })
+        }.value
+    }
+
+    private func finishTransfer(_ session: CompareSession, plan: TransferPlan, report: TransferReport, sourceSide: PaneSide) {
+        session.transferRunning = false
+        session.transferProgress = nil
+        session.transferTask = nil
+        session.transferCancel = nil
+
+        var parts: [String] = []
+        let past = plan.kind == .copy ? "Copied" : "Moved"
+        if report.filesCopied > 0 {
+            parts.append("\(past) \(report.filesCopied.formatted()) \(report.filesCopied == 1 ? "file" : "files") (\(SizeFormatter.string(report.bytesCopied)))")
+        } else if plan.kind == .move, report.sourceRemoved > 0 {
+            parts.append("Removed \(report.sourceRemoved.formatted()) \(report.sourceRemoved == 1 ? "item" : "items") already on the other side")
+        }
+        if !report.skipped.isEmpty { parts.append("\(report.skipped.count.formatted()) skipped") }
+        if !report.failures.isEmpty { parts.append("\(report.failures.count.formatted()) failed") }
+        if report.cancelled { parts.append("cancelled") }
+        session.notice = parts.isEmpty ? "Nothing was changed." : parts.joined(separator: " · ")
+
+        if !report.failures.isEmpty || report.cancelled {
+            session.outcome = TransferOutcome(kind: plan.kind, direction: plan.direction, report: report)
+        }
+        guard report.created + report.filesCopied + report.sourceRemoved > 0 else { return }
+        // Read what changed again: the target always, the source too after a move.
+        var rescan: Set<PaneSide> = [sourceSide.other]
+        if plan.kind == .move { rescan.insert(sourceSide) }
+        runComparison(session, rescan: rescan)
     }
 }
 

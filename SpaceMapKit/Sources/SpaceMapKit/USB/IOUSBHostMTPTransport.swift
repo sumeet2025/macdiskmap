@@ -96,6 +96,13 @@ public final class IOUSBHostMTPTransport: MTPTransport {
     deinit { close() }
 
     public func write(_ bytes: [UInt8], timeout: TimeInterval) throws {
+        try write(bytes, timeout: timeout, endsTransfer: true)
+    }
+
+    /// Bytes written since the last piece that ended a transfer.
+    private var transferBytes = 0
+
+    public func write(_ bytes: [UInt8], timeout: TimeInterval, endsTransfer: Bool) throws {
         try checkOpen()
         var offset = 0
         repeat {
@@ -103,9 +110,13 @@ public final class IOUSBHostMTPTransport: MTPTransport {
             try send(Data(bytes[offset..<end]), timeout: timeout)
             offset = end
         } while offset < bytes.count
+        transferBytes += bytes.count
+        guard endsTransfer else { return }
         // A transfer that ends exactly on a packet boundary needs a zero-length packet to end it.
+        let total = transferBytes
+        transferBytes = 0
         let packet = endpoints.bulkOut.maxPacketSize
-        if packet > 0, !bytes.isEmpty, bytes.count % packet == 0 {
+        if packet > 0, total > 0, total % packet == 0 {
             try send(Data(), timeout: timeout)
         }
     }

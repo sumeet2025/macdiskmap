@@ -99,7 +99,7 @@ struct SidebarView: View {
                 } label: {
                     Label("Compare…", systemImage: "arrow.left.arrow.right")
                 }
-                .help("Compare two folders (⇧⌘C)")
+                .help("Compare two folders, drives or phones (⇧⌘C)")
                 Spacer()
                 Button {
                     model.refreshVolumes()

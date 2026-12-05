@@ -108,6 +108,15 @@ public struct MTPWriter {
 
 /// PTP DateTime strings: "YYYYMMDDThhmmss", optionally ".s" tenths, then "Z" or "+hhmm"/"-hhmm".
 public enum MTPDateTime {
+    /// "YYYYMMDDThhmmss" in `timeZone` (the Mac's by default, matching how `parse` reads zoneless dates).
+    public static func format(_ date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        func two(_ v: Int?) -> String { String(format: "%02d", v ?? 0) }
+        return String(format: "%04d", c.year ?? 1970) + two(c.month) + two(c.day) + "T" + two(c.hour) + two(c.minute) + two(c.second)
+    }
+
     /// Parses a PTP date. Without a zone the string is local time on the device, which for a phone
     /// on the user's desk is the Mac's own zone, so `defaultTimeZone` is the Mac's by default.
     public static func parse(_ string: String, defaultTimeZone: TimeZone = .current) -> Date? {

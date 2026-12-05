@@ -10,6 +10,42 @@ enum ComparePhase: Equatable {
     case failed(String)
 }
 
+/// What a running comparison is doing.
+enum CompareStage: Equatable {
+    /// Reading the two sides (or picking up scans already made).
+    case scanning
+    case comparing
+}
+
+enum PaneSide: Hashable, Sendable {
+    case left
+    case right
+
+    var other: PaneSide { self == .left ? .right : .left }
+    var title: String { self == .left ? "Left" : "Right" }
+}
+
+/// One side of a comparison: a folder or drive on the Mac, or one storage of a connected phone.
+enum CompareEndpoint: Hashable, Sendable {
+    case folder(URL)
+    case phone(PhoneStorageRef)
+
+    var isPhone: Bool {
+        if case .phone = self { return true }
+        return false
+    }
+
+    var phoneRef: PhoneStorageRef? {
+        if case .phone(let ref) = self { return ref }
+        return nil
+    }
+
+    var folderURL: URL? {
+        if case .folder(let url) = self { return url }
+        return nil
+    }
+}
+
 enum CompareFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case differences = "Differences"
@@ -38,62 +74,209 @@ enum CompareFilter: String, CaseIterable, Identifiable {
     }
 }
 
-/// One comparison of two folders.
+/// One visible line of the two-pane comparison: the same relative path on both sides.
+struct CompareRow: Identifiable {
+    let node: CompareNode
+    let depth: Int
+    let isExpanded: Bool
+
+    var id: String { node.id }
+    var hasChildren: Bool { !node.children.isEmpty }
+}
+
+/// A copy or move waiting for the user's go-ahead.
+struct PendingTransfer {
+    var plan: TransferPlan
+    var resolutions: [String: ConflictResolution]
+    let sourceName: String
+    let targetName: String
+    let sourceIsPhone: Bool
+    let targetIsPhone: Bool
+
+    func resolution(for id: String) -> ConflictResolution { resolutions[id] ?? .skip }
+
+    var replacingCount: Int {
+        plan.conflicts.filter { resolution(for: $0.id) == .replace }.count
+    }
+
+    /// Nothing would change: every conflict skipped and nothing else to do.
+    var hasWork: Bool {
+        plan.items.contains { item in
+            item.isConflict ? resolution(for: item.id) != .skip : true
+        }
+    }
+}
+
+/// What a finished transfer did, shown when something didn't go cleanly.
+struct TransferOutcome: Identifiable {
+    let id = UUID()
+    let kind: TransferKind
+    let direction: TransferDirection
+    let report: TransferReport
+}
+
+/// Set from the Cancel button, read by the transfer on its own thread.
+final class TransferCancel: @unchecked Sendable {
+    private let lock = NSLock()
+    private var flag = false
+
+    var isSet: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return flag
+    }
+
+    func set() {
+        lock.lock(); flag = true; lock.unlock()
+    }
+}
+
+/// One two-pane comparison.
 @MainActor
 final class CompareSession: ObservableObject, Identifiable {
     let id = UUID()
-    @Published var leftURL: URL
-    @Published var rightURL: URL
+    @Published var left: CompareEndpoint?
+    @Published var right: CompareEndpoint?
+    @Published var leftName = ""
+    @Published var rightName = ""
     @Published var options = CompareOptions()
 
     @Published var phase: ComparePhase = .idle
+    @Published var stage: CompareStage = .scanning
     @Published var result: CompareResult?
     @Published var progress = CompareProgress()
+    /// Scan progress while a side has to be read from scratch.
+    @Published var leftScan: ScanProgress?
+    @Published var rightScan: ScanProgress?
+    /// When each side's listing was read, and whether it came from a scan made earlier.
+    @Published var leftScannedAt: Date?
+    @Published var rightScannedAt: Date?
+    @Published var leftFromCache = false
+    @Published var rightFromCache = false
+
     @Published var filter: CompareFilter = .differences
     @Published var selectedIDs: Set<String> = []
+    @Published var anchorID: String?
+    @Published var expanded: Set<String> = []
+    /// The visible rows, flattened: what the two panes show line by line.
+    @Published private(set) var rows: [CompareRow] = []
 
-    /// Filtered tree for display. Rebuilt when the result or filter changes.
-    @Published private(set) var displayRoots: [CompareNode] = []
+    // Transfers.
+    @Published var pending: PendingTransfer?
+    @Published var transferRunning = false
+    @Published var transferKind: TransferKind = .copy
+    @Published var transferProgress: TransferProgress?
+    @Published var outcome: TransferOutcome?
+    /// A line for the status bar: what the last transfer did, or why nothing happened.
+    @Published var notice: String?
 
     var task: Task<Void, Never>?
     var generation = 0
+    var transferTask: Task<Void, Never>?
+    var transferCancel: TransferCancel?
 
-    init(left: URL, right: URL) {
-        self.leftURL = left
-        self.rightURL = right
+    init(left: CompareEndpoint? = nil, right: CompareEndpoint? = nil, leftName: String = "", rightName: String = "") {
+        self.left = left
+        self.right = right
+        self.leftName = leftName
+        self.rightName = rightName
     }
 
     var title: String {
-        "\(leftURL.lastPathComponent) ⇄ \(rightURL.lastPathComponent)"
+        if leftName.isEmpty && rightName.isEmpty { return "New Comparison" }
+        return "\(leftName.isEmpty ? "…" : leftName) ⇄ \(rightName.isEmpty ? "…" : rightName)"
     }
 
     var isRunning: Bool { phase == .comparing }
+    var canCompare: Bool { left != nil && right != nil && !isRunning && !transferRunning }
 
-    func rebuildDisplayTree() {
+    func endpoint(_ side: PaneSide) -> CompareEndpoint? { side == .left ? left : right }
+
+    // MARK: Rows
+
+    /// Rebuilds the flat list from the result, the filter and which folders are open.
+    func rebuildRows() {
         guard let result else {
-            displayRoots = []
+            rows = []
             return
         }
-        displayRoots = result.root.children.compactMap { Self.filteredCopy($0, filter: filter) }
+        var passing: Set<String>?
+        if filter != .all {
+            var ids = Set<String>()
+            func mark(_ node: CompareNode) -> Bool {
+                var any = filter.includes(node.status)
+                for child in node.children where mark(child) { any = true }
+                if any { ids.insert(node.id) }
+                return any
+            }
+            for child in result.root.children { _ = mark(child) }
+            passing = ids
+        }
+        var flat: [CompareRow] = []
+        func visit(_ node: CompareNode, depth: Int) {
+            if let passing, !passing.contains(node.id) { return }
+            let open = expanded.contains(node.id) && !node.children.isEmpty
+            flat.append(CompareRow(node: node, depth: depth, isExpanded: open))
+            if open {
+                for child in node.children { visit(child, depth: depth + 1) }
+            }
+        }
+        for child in result.root.children { visit(child, depth: 0) }
+        rows = flat
     }
 
-    /// Returns a copy of the subtree containing only rows that pass the filter (folders are kept
-    /// when they or a descendant pass). Returns nil if nothing in the subtree passes.
-    static func filteredCopy(_ node: CompareNode, filter: CompareFilter) -> CompareNode? {
-        let keptChildren = node.children.compactMap { filteredCopy($0, filter: filter) }
-        let selfPasses = filter.includes(node.status)
-        // Folders that contain differences pass the "Differences" filter through their status already,
-        // but a folder whose own status is "Identical" can still be dropped.
-        guard selfPasses || !keptChildren.isEmpty else { return nil }
-        let copy = CompareNode(
-            relativePath: node.id,
-            name: node.name,
-            left: node.left,
-            right: node.right,
-            status: node.status
-        )
-        for child in keptChildren { copy.append(child: child) }
-        return copy
+    func toggleExpanded(_ id: String) {
+        if expanded.contains(id) { expanded.remove(id) } else { expanded.insert(id) }
+        rebuildRows()
+    }
+
+    func expandAll() {
+        guard let result else { return }
+        var ids = Set<String>()
+        func walk(_ node: CompareNode) {
+            if !node.children.isEmpty { ids.insert(node.id) }
+            for child in node.children { walk(child) }
+        }
+        for child in result.root.children { walk(child) }
+        expanded = ids
+        rebuildRows()
+    }
+
+    func collapseAll() {
+        expanded = []
+        rebuildRows()
+    }
+
+    /// Opens the top-level folders that have something to show, so a fresh result isn't one closed folder.
+    func expandTopLevelDifferences() {
+        guard let result else { return }
+        expanded = Set(result.root.children.filter { !$0.children.isEmpty && $0.status != .folderIdentical }.map(\.id))
+    }
+
+    // MARK: Selection
+
+    /// Click, ⌘-click (toggle) and ⇧-click (range) on a row.
+    func click(_ id: String, command: Bool, shift: Bool) {
+        if shift, let anchor = anchorID,
+           let a = rows.firstIndex(where: { $0.id == anchor }),
+           let b = rows.firstIndex(where: { $0.id == id }) {
+            let range = Set(rows[min(a, b)...max(a, b)].map(\.id))
+            selectedIDs = command ? selectedIDs.union(range) : range
+        } else if command {
+            if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
+            anchorID = id
+        } else {
+            selectedIDs = [id]
+            anchorID = id
+        }
+    }
+
+    func selectAllVisible() {
+        selectedIDs = Set(rows.map(\.id))
+    }
+
+    /// Selected rows that are still on screen, in screen order.
+    var selectedNodes: [CompareNode] {
+        rows.filter { selectedIDs.contains($0.id) }.map(\.node)
     }
 
     func node(withID id: String) -> CompareNode? {
@@ -104,11 +287,31 @@ final class CompareSession: ObservableObject, Identifiable {
             }
             return nil
         }
-        return find(displayRoots) ?? result.flatMap { find($0.root.children) }
+        return result.flatMap { find($0.root.children) }
     }
 
     var selectedNode: CompareNode? {
         guard let id = selectedIDs.first else { return nil }
         return node(withID: id)
+    }
+
+    /// Bytes that would leave `side` if the selection were transferred from it.
+    func selectedSize(from side: PaneSide) -> Int64 {
+        let nodes = selectedNodes
+        return nodes.reduce(0) { total, node in
+            let s = side == .left ? node.left : node.right
+            return total + (s?.displaySize ?? 0)
+        }
+    }
+
+    // MARK: Transfer choices
+
+    func setResolution(_ resolution: ConflictResolution, for id: String) {
+        pending?.resolutions[id] = resolution
+    }
+
+    func setResolutionForAll(_ resolution: ConflictResolution) {
+        guard let conflicts = pending?.plan.conflicts else { return }
+        for item in conflicts { pending?.resolutions[item.id] = resolution }
     }
 }

@@ -51,7 +51,7 @@ struct ContentView: View {
                 } label: {
                     Label("Compare Folders…", systemImage: "arrow.left.arrow.right")
                 }
-                .help("Compare two folders (⇧⌘C)")
+                .help("Compare two folders, drives or phones (⇧⌘C)")
 
                 Button {
                     if let node = model.actionTarget {

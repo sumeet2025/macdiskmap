@@ -95,7 +95,102 @@ public struct FolderComparer: Sendable {
         )
     }
 
+    /// Compares two scanned trees (local folders, drives, or an Android phone's storage) by name at
+    /// each level. Sizes and modification dates come from the scans, so nothing is read from disk
+    /// unless `options.compareContents` is on and both items are local files.
+    public func compare(
+        leftTree: FileNode,
+        rightTree: FileNode,
+        options: CompareOptions = CompareOptions(),
+        progress: (@Sendable (CompareProgress) -> Void)? = nil
+    ) async throws -> CompareResult {
+        let start = Date()
+        let context = CompareContext(options: options, progressHandler: progress)
+        let root = CompareNode(
+            relativePath: "",
+            name: "",
+            left: Self.side(of: leftTree),
+            right: Self.side(of: rightTree),
+            status: .folderIdentical
+        )
+
+        try await Task.detached(priority: .userInitiated) {
+            try Self.compareTrees(node: root, left: leftTree, right: rightTree, context: context)
+        }.value
+        try Task.checkCancellation()
+
+        root.status = root.children.contains { $0.status.isDifference } ? .folderWithDifferences : .folderIdentical
+        var summary = CompareSummary()
+        Self.summarize(root, into: &summary, isRoot: true)
+
+        return CompareResult(
+            root: root,
+            leftRoot: leftTree.url,
+            rightRoot: rightTree.url,
+            summary: summary,
+            options: options,
+            duration: Date().timeIntervalSince(start),
+            finishedAt: Date()
+        )
+    }
+
     // MARK: - Internals
+
+    static func side(of node: FileNode) -> CompareSide {
+        CompareSide(
+            url: node.url,
+            kind: node.kind,
+            logicalSize: node.kind == .directory ? 0 : node.ownLogicalSize,
+            allocatedSize: node.ownAllocatedSize,
+            modificationDate: node.modificationDate,
+            isReadable: node.isReadable,
+            subtreeSize: node.kind == .directory ? node.logicalSize : node.ownLogicalSize,
+            itemCount: node.itemCount,
+            objectID: node.inode
+        )
+    }
+
+    /// Aligns the children of `left` and `right` by name and attaches one row per name to `node`.
+    static func compareTrees(node: CompareNode, left: FileNode?, right: FileNode?, context: CompareContext) throws {
+        try Task.checkCancellation()
+
+        var leftByName: [String: FileNode] = [:]
+        var rightByName: [String: FileNode] = [:]
+        for child in left?.children ?? [] { leftByName[child.name] = child }
+        for child in right?.children ?? [] { rightByName[child.name] = child }
+
+        let names = Set(leftByName.keys).union(rightByName.keys)
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        for name in names {
+            try Task.checkCancellation()
+            let relative = node.id.isEmpty ? name : node.id + "/" + name
+            let l = leftByName[name]
+            let r = rightByName[name]
+            let leftSide = l.map { side(of: $0) }
+            let rightSide = r.map { side(of: $0) }
+
+            let status = try classify(left: leftSide, right: rightSide, context: context)
+            let child = CompareNode(relativePath: relative, name: name, left: leftSide, right: rightSide, status: status)
+            node.append(child: child)
+            context.noteItem(path: relative)
+
+            let leftIsDir = l?.kind == .directory
+            let rightIsDir = r?.kind == .directory
+            if leftIsDir || rightIsDir {
+                if (leftIsDir && r == nil) || (rightIsDir && l == nil) || (leftIsDir && rightIsDir) {
+                    try compareTrees(
+                        node: child,
+                        left: leftIsDir ? l : nil,
+                        right: rightIsDir ? r : nil,
+                        context: context
+                    )
+                    if leftIsDir && rightIsDir {
+                        child.status = child.children.contains { $0.status.isDifference } ? .folderWithDifferences : .folderIdentical
+                    }
+                }
+            }
+        }
+    }
 
     static func checkDirectory(_ path: String) throws {
         let (status, info) = POSIX.statPath(path) // follow a symlinked root
@@ -191,7 +286,7 @@ public struct FolderComparer: Sendable {
 
             if l.logicalSize != r.logicalSize { return .differentSize }
 
-            if context.options.compareContents && l.kind == .file && r.kind == .file {
+            if context.options.compareContents && l.kind == .file && r.kind == .file && l.isLocal && r.isLocal {
                 let lh = try SHA256Hasher.hexDigestOfFile(at: l.url.path)
                 let rh = try SHA256Hasher.hexDigestOfFile(at: r.url.path)
                 context.noteHashed(bytes: l.logicalSize + r.logicalSize)
@@ -200,7 +295,11 @@ public struct FolderComparer: Sendable {
             }
 
             if context.options.compareDates, let ld = l.modificationDate, let rd = r.modificationDate {
-                if abs(ld.timeIntervalSince(rd)) > context.options.dateTolerance {
+                // Phones store whole seconds (some FAT-style cards, two); be a little more forgiving.
+                let tolerance = (l.isLocal && r.isLocal)
+                    ? context.options.dateTolerance
+                    : max(context.options.dateTolerance, 2.0)
+                if abs(ld.timeIntervalSince(rd)) > tolerance {
                     return .differentDate
                 }
             }

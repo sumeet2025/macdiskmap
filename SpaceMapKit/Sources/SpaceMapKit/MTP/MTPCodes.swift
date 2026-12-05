@@ -22,6 +22,9 @@ public enum MTPOperation {
     public static let getObjectHandles: UInt16 = 0x1007
     public static let getObjectInfo: UInt16 = 0x1008
     public static let getObject: UInt16 = 0x1009
+    public static let deleteObject: UInt16 = 0x100B
+    public static let sendObjectInfo: UInt16 = 0x100C
+    public static let sendObject: UInt16 = 0x100D
     // MTP extensions
     public static let getObjectPropsSupported: UInt16 = 0x9801
     public static let getObjectPropDesc: UInt16 = 0x9802
@@ -39,6 +42,9 @@ public enum MTPOperation {
         case getObjectHandles: return "GetObjectHandles"
         case getObjectInfo: return "GetObjectInfo"
         case getObject: return "GetObject"
+        case deleteObject: return "DeleteObject"
+        case sendObjectInfo: return "SendObjectInfo"
+        case sendObject: return "SendObject"
         case getObjectPropsSupported: return "GetObjectPropsSupported"
         case getObjectPropDesc: return "GetObjectPropDesc"
         case getObjectPropValue: return "GetObjectPropValue"
@@ -62,7 +68,9 @@ public enum MTPResponseCode {
     public static let devicePropNotSupported: UInt16 = 0x200A
     public static let invalidObjectFormatCode: UInt16 = 0x200B
     public static let accessDenied: UInt16 = 0x200F
+    public static let storeFull: UInt16 = 0x200C
     public static let storeNotAvailable: UInt16 = 0x2013
+    public static let noValidObjectInfo: UInt16 = 0x2015
     public static let specificationByFormatUnsupported: UInt16 = 0x2014
     public static let invalidCodeFormat: UInt16 = 0x2016
     public static let deviceBusy: UInt16 = 0x2019
@@ -93,6 +101,8 @@ public enum MTPResponseCode {
         case invalidObjectHandle: return "Invalid Object Handle"
         case invalidObjectFormatCode: return "Invalid Object Format Code"
         case accessDenied: return "Access Denied"
+        case storeFull: return "Store Full"
+        case noValidObjectInfo: return "No Valid Object Info"
         case storeNotAvailable: return "Store Not Available"
         case specificationByFormatUnsupported: return "Specification By Format Unsupported"
         case invalidCodeFormat: return "Invalid Code Format"

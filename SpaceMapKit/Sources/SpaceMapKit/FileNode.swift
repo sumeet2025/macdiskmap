@@ -68,6 +68,10 @@ public final class FileNode: Identifiable, @unchecked Sendable {
     let deviceID: UInt64
     let inode: UInt64
 
+    /// The ID the item has on its device: the MTP object handle for a phone item, the inode for a
+    /// local one.
+    public var objectID: UInt64 { inode }
+
     init(url: URL, name: String, kind: ItemKind, deviceID: UInt64, inode: UInt64) {
         self.id = url.path
         self.url = url
@@ -128,6 +132,26 @@ public final class FileNode: Identifiable, @unchecked Sendable {
             if let found = child.node(withID: id) { return found }
         }
         return nil
+    }
+
+    /// An independent copy of this subtree (the copy's root has no parent). Lets background work, such
+    /// as a comparison, read a scan that the main actor may re-sort in the meantime.
+    public func snapshot() -> FileNode {
+        let copy = FileNode(url: url, name: name, kind: kind, deviceID: deviceID, inode: inode)
+        copy.ownLogicalSize = ownLogicalSize
+        copy.ownAllocatedSize = ownAllocatedSize
+        copy.logicalSize = logicalSize
+        copy.allocatedSize = allocatedSize
+        copy.fileCount = fileCount
+        copy.folderCount = folderCount
+        copy.modificationDate = modificationDate
+        copy.isReadable = isReadable
+        copy.isSkippedMountPoint = isSkippedMountPoint
+        copy.isDuplicateHardLink = isDuplicateHardLink
+        copy.isSkippedFirmlinkTwin = isSkippedFirmlinkTwin
+        copy.children.reserveCapacity(children.count)
+        for child in children { copy.append(child: child.snapshot()) }
+        return copy
     }
 
     /// Recomputes totals bottom-up. Called once when the scan finishes.

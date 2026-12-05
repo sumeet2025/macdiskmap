@@ -49,10 +49,47 @@ public enum CompareStatus: String, Sendable, Hashable, CaseIterable {
 public struct CompareSide: Sendable, Hashable {
     public let url: URL
     public let kind: ItemKind
+    /// Content length of the item itself (0 for folders).
     public let logicalSize: Int64
     public let allocatedSize: Int64
     public let modificationDate: Date?
     public let isReadable: Bool
+    /// Content length of the item and everything below it. Filled when comparing scanned trees;
+    /// 0 for folders when comparing URLs directly.
+    public let subtreeSize: Int64
+    /// Files and folders below this item. Filled when comparing scanned trees.
+    public let itemCount: Int
+    /// The item's ID on its device: the MTP object handle for phone items (0 for a storage root),
+    /// the inode for local items scanned into a tree, 0 when comparing URLs directly.
+    public let objectID: UInt64
+
+    public init(
+        url: URL,
+        kind: ItemKind,
+        logicalSize: Int64,
+        allocatedSize: Int64,
+        modificationDate: Date?,
+        isReadable: Bool,
+        subtreeSize: Int64 = 0,
+        itemCount: Int = 0,
+        objectID: UInt64 = 0
+    ) {
+        self.url = url
+        self.kind = kind
+        self.logicalSize = logicalSize
+        self.allocatedSize = allocatedSize
+        self.modificationDate = modificationDate
+        self.isReadable = isReadable
+        self.subtreeSize = subtreeSize
+        self.itemCount = itemCount
+        self.objectID = objectID
+    }
+
+    /// Size to show in a row: the folder total for folders, the file length for files.
+    public var displaySize: Int64 { kind == .directory ? subtreeSize : logicalSize }
+
+    /// True for items on a phone (or anything else that isn't a local file URL).
+    public var isLocal: Bool { url.isFileURL }
 }
 
 /// One row of a folder comparison: a relative path and what was found on each side.
