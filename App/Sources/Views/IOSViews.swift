@@ -385,6 +385,7 @@ struct IOSAppsView: View {
                 statusBody(state)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { load(force: false) }
     }
 
@@ -495,38 +496,9 @@ struct IOSAppsView: View {
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HSplitView {
-                    Table(shown, selection: $selection, sortOrder: $sortOrder) {
-                        TableColumn("Name", value: \.name) { app in
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(app.name).lineLimit(1)
-                                Text(app.bundleID)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            .help([app.bundleID, app.version.map { "Version \($0)" }].compactMap { $0 }.joined(separator: "\n"))
-                        }
-                        .width(min: 180, ideal: 260)
-                        TableColumn("Type", value: \.kindLabel) { app in
-                            Text(app.kindLabel).foregroundStyle(.secondary)
-                        }
-                        .width(min: 50, ideal: 60)
-                        TableColumn("App", value: \.staticBytes) { app in sizeText(app.staticBytes) }
-                            .width(min: 60, ideal: 80)
-                        TableColumn("Documents & Data", value: \.dynamicBytes) { app in sizeText(app.dynamicBytes) }
-                            .width(min: 80, ideal: 120)
-                        TableColumn("Total", value: \.totalBytes) { app in
-                            sizeText(app.totalBytes).fontWeight(.semibold)
-                        }
-                        .width(min: 70, ideal: 90)
-                    }
-                    .frame(minWidth: 380)
-                    IOSAppsTreemap(apps: shown, selection: $selection)
-                        .frame(minWidth: 240)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Same shape as ResultsSplitView: Table is inside its own view, not a direct
+                // HSplitView child, so it isn't promoted to a split-view column.
+                IOSAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder)
                 HStack {
                     Text("Read-only. Sizes are iOS's own figures (app bundle, and documents & data including caches), the same ones Settings shows.")
                     Spacer()
@@ -540,16 +512,66 @@ struct IOSAppsView: View {
         }
     }
 
-    private func sizeText(_ bytes: Int64) -> Text {
-        Text(SizeFormatter.string(bytes)).monospacedDigit()
-    }
-
     private func subtitle(_ list: [IOSApp], state: IOSAppsState) -> String {
         let user = list.filter { $0.kind == .user }.count
         var parts = ["\(list.count) apps (\(user) yours, \(list.count - user) built-in)"]
         if let date = state.loadedAt { parts.append("read \(date.formatted(date: .omitted, time: .shortened))") }
         if let source = state.source { parts.append("via \(source)") }
         return parts.joined(separator: " · ")
+    }
+}
+
+struct IOSAppsResultsSplit: View {
+    let apps: [IOSApp]
+    @Binding var selection: Set<IOSApp.ID>
+    @Binding var sortOrder: [KeyPathComparator<IOSApp>]
+
+    var body: some View {
+        HSplitView {
+            IOSAppsTable(apps: apps, selection: $selection, sortOrder: $sortOrder)
+                .frame(minWidth: 380)
+            IOSAppsTreemap(apps: apps, selection: $selection)
+                .frame(minWidth: 320)
+        }
+    }
+}
+
+private struct IOSAppsTable: View {
+    let apps: [IOSApp]
+    @Binding var selection: Set<IOSApp.ID>
+    @Binding var sortOrder: [KeyPathComparator<IOSApp>]
+
+    var body: some View {
+        Table(apps, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("Name", value: \.name) { app in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(app.name).lineLimit(1)
+                    Text(app.bundleID)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .help([app.bundleID, app.version.map { "Version \($0)" }].compactMap { $0 }.joined(separator: "\n"))
+            }
+            .width(min: 180, ideal: 260)
+            TableColumn("Type", value: \.kindLabel) { app in
+                Text(app.kindLabel).foregroundStyle(.secondary)
+            }
+            .width(min: 50, ideal: 60)
+            TableColumn("App", value: \.staticBytes) { app in sizeText(app.staticBytes) }
+                .width(min: 60, ideal: 80)
+            TableColumn("Documents & Data", value: \.dynamicBytes) { app in sizeText(app.dynamicBytes) }
+                .width(min: 80, ideal: 120)
+            TableColumn("Total", value: \.totalBytes) { app in
+                sizeText(app.totalBytes).fontWeight(.semibold)
+            }
+            .width(min: 70, ideal: 90)
+        }
+    }
+
+    private func sizeText(_ bytes: Int64) -> Text {
+        Text(SizeFormatter.string(bytes)).monospacedDigit()
     }
 }
 

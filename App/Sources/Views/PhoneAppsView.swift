@@ -74,6 +74,7 @@ struct PhoneAppsView: View {
                 statusBody(state)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { load(force: false) }
         .onChange(of: state.phase) { _, phase in
             if phase == .idle { load(force: false) }
@@ -241,40 +242,10 @@ struct PhoneAppsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HSplitView {
-                    Table(shown, selection: $selection, sortOrder: $sortOrder) {
-                        TableColumn("Name", value: \.name) { app in
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(app.name).lineLimit(1)
-                                Text(app.packageName)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-                            .help(app.packageName)
-                        }
-                        .width(min: 180, ideal: 260)
-                        TableColumn("Type", value: \.kindLabel) { app in
-                            Text(app.kindLabel).foregroundStyle(.secondary)
-                        }
-                        .width(min: 50, ideal: 60)
-                        TableColumn("App", value: \.appBytes) { app in sizeText(app.appBytes) }
-                            .width(min: 60, ideal: 80)
-                        TableColumn("Data", value: \.dataBytes) { app in sizeText(app.dataBytes) }
-                            .width(min: 60, ideal: 80)
-                        TableColumn("Cache", value: \.cacheBytes) { app in sizeText(app.cacheBytes) }
-                            .width(min: 60, ideal: 80)
-                        TableColumn("Total", value: \.totalBytes) { app in
-                            sizeText(app.totalBytes).fontWeight(.semibold)
-                        }
-                        .width(min: 70, ideal: 90)
-                    }
-                    .frame(minWidth: 380)
-                    AppsTreemap(apps: shown, selection: $selection)
-                        .frame(minWidth: 240)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Same shape as ResultsSplitView: the Table lives inside its own view, not as a
+                // direct child of HSplitView. A bare Table is promoted to a NavigationSplitView
+                // column, which hides the sidebar and lets the rows run under the title bar.
+                PhoneAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder)
                 HStack {
                     Text("Read-only. App sizes are Android's own figures, which it updates about once a day while the phone is charging and idle. Data doesn't include cache.")
                     Spacer()
@@ -286,10 +257,6 @@ struct PhoneAppsView: View {
                 .background(.bar)
             }
         }
-    }
-
-    private func sizeText(_ bytes: Int64) -> Text {
-        Text(SizeFormatter.string(bytes)).monospacedDigit()
     }
 
     private func title(_ report: AndroidAppsReport) -> String {
@@ -364,6 +331,65 @@ struct StorageBreakdownView: View {
     static func color(_ kind: StorageCategory.Kind) -> Color {
         let index = StorageCategory.Kind.allCases.firstIndex(of: kind) ?? 0
         return MacDiskMapPalette.color(at: index)
+    }
+}
+
+/// Outline + treemap of the scan results, but for installed apps. The Table is wrapped in its
+/// own view the same way OutlineView wraps the file list, so NavigationSplitView doesn't treat
+/// it as a third column and collapse the sidebar.
+struct PhoneAppsResultsSplit: View {
+    let apps: [AndroidAppUsage]
+    @Binding var selection: Set<AndroidAppUsage.ID>
+    @Binding var sortOrder: [KeyPathComparator<AndroidAppUsage>]
+
+    var body: some View {
+        HSplitView {
+            PhoneAppsTable(apps: apps, selection: $selection, sortOrder: $sortOrder)
+                .frame(minWidth: 380)
+            AppsTreemap(apps: apps, selection: $selection)
+                .frame(minWidth: 320)
+        }
+    }
+}
+
+private struct PhoneAppsTable: View {
+    let apps: [AndroidAppUsage]
+    @Binding var selection: Set<AndroidAppUsage.ID>
+    @Binding var sortOrder: [KeyPathComparator<AndroidAppUsage>]
+
+    var body: some View {
+        Table(apps, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("Name", value: \.name) { app in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(app.name).lineLimit(1)
+                    Text(app.packageName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .help(app.packageName)
+            }
+            .width(min: 180, ideal: 260)
+            TableColumn("Type", value: \.kindLabel) { app in
+                Text(app.kindLabel).foregroundStyle(.secondary)
+            }
+            .width(min: 50, ideal: 60)
+            TableColumn("App", value: \.appBytes) { app in sizeText(app.appBytes) }
+                .width(min: 60, ideal: 80)
+            TableColumn("Data", value: \.dataBytes) { app in sizeText(app.dataBytes) }
+                .width(min: 60, ideal: 80)
+            TableColumn("Cache", value: \.cacheBytes) { app in sizeText(app.cacheBytes) }
+                .width(min: 60, ideal: 80)
+            TableColumn("Total", value: \.totalBytes) { app in
+                sizeText(app.totalBytes).fontWeight(.semibold)
+            }
+            .width(min: 70, ideal: 90)
+        }
+    }
+
+    private func sizeText(_ bytes: Int64) -> Text {
+        Text(SizeFormatter.string(bytes)).monospacedDigit()
     }
 }
 

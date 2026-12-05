@@ -3,16 +3,15 @@ import MacDiskMapKit
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
         } detail: {
             DetailView()
         }
-        // Keep the sidebar open when the Apps table appears; otherwise Table can
-        // take over as a split-view column and hide the left column.
         .navigationSplitViewStyle(.balanced)
         .navigationTitle(navigationTitle)
         .toolbar {
@@ -96,6 +95,25 @@ struct ContentView: View {
                 model.android.start()
                 model.ios.start()
             }
+        }
+        .onChange(of: model.detailMode) { _, mode in
+            keepSidebarVisibleIfNeeded(mode)
+        }
+    }
+
+    /// If a Table in the detail is still treated as a split-view column, the system hides the
+    /// sidebar as soon as Apps opens. Put it back; the user can hide it afterwards with the toggle.
+    private func keepSidebarVisibleIfNeeded(_ mode: DetailMode) {
+        switch mode {
+        case .androidApps, .iosApps:
+            columnVisibility = .all
+            Task { @MainActor in
+                if columnVisibility == .detailOnly {
+                    columnVisibility = .all
+                }
+            }
+        default:
+            break
         }
     }
 
