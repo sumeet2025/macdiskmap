@@ -156,6 +156,7 @@ final class CompareSession: ObservableObject, Identifiable {
     @Published var rightFromCache = false
 
     @Published var filter: CompareFilter = .differences
+    @Published var sort: CompareSort
     @Published var selectedIDs: Set<String> = []
     @Published var anchorID: String?
     @Published var expanded: Set<String> = []
@@ -191,6 +192,7 @@ final class CompareSession: ObservableObject, Identifiable {
         self.right = right
         self.leftName = leftName
         self.rightName = rightName
+        self.sort = Self.loadSort()
     }
 
     var title: String {
@@ -205,12 +207,32 @@ final class CompareSession: ObservableObject, Identifiable {
 
     // MARK: Rows
 
-    /// Rebuilds the flat list from the result, the filter and which folders are open.
+    /// Click a column header: same column toggles direction, a new column starts at its default direction.
+    func clickSort(_ field: CompareSortField) {
+        var next = sort
+        if next.field == field {
+            next.ascending.toggle()
+        } else {
+            next.field = field
+            next.ascending = field.defaultAscending
+        }
+        applySort(next)
+    }
+
+    func applySort(_ next: CompareSort) {
+        guard next != sort else { return }
+        sort = next
+        Self.persist(sort)
+        rebuildRows()
+    }
+
+    /// Rebuilds the flat list from the result, the current sort, the filter and which folders are open.
     func rebuildRows() {
         guard let result else {
             rows = []
             return
         }
+        result.root.sortRecursively(sort)
         var passing: Set<String>?
         if filter != .all {
             var ids = Set<String>()
@@ -325,5 +347,34 @@ final class CompareSession: ObservableObject, Identifiable {
     func setResolutionForAll(_ resolution: ConflictResolution) {
         guard let conflicts = pending?.plan.conflicts else { return }
         for item in conflicts { pending?.resolutions[item.id] = resolution }
+    }
+
+    // MARK: Sort persistence
+
+    private static let sortFieldKey = "MacDiskMap.compareSortField"
+    private static let sortAscendingKey = "MacDiskMap.compareSortAscending"
+    private static let sortSideKey = "MacDiskMap.compareSortSide"
+    private static let sortFoldersFirstKey = "MacDiskMap.compareFoldersFirst"
+
+    static func loadSort() -> CompareSort {
+        let defaults = UserDefaults.standard
+        let field = defaults.string(forKey: sortFieldKey).flatMap(CompareSortField.init(rawValue:)) ?? .name
+        let ascending: Bool
+        if defaults.object(forKey: sortAscendingKey) != nil {
+            ascending = defaults.bool(forKey: sortAscendingKey)
+        } else {
+            ascending = field.defaultAscending
+        }
+        let side = defaults.string(forKey: sortSideKey).flatMap(CompareSortSide.init(rawValue:)) ?? .both
+        let foldersFirst = defaults.bool(forKey: sortFoldersFirstKey)
+        return CompareSort(field: field, ascending: ascending, side: side, foldersFirst: foldersFirst)
+    }
+
+    static func persist(_ sort: CompareSort) {
+        let defaults = UserDefaults.standard
+        defaults.set(sort.field.rawValue, forKey: sortFieldKey)
+        defaults.set(sort.ascending, forKey: sortAscendingKey)
+        defaults.set(sort.side.rawValue, forKey: sortSideKey)
+        defaults.set(sort.foldersFirst, forKey: sortFoldersFirstKey)
     }
 }

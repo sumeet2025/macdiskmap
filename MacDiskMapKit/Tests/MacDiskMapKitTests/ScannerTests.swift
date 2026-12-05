@@ -195,6 +195,23 @@ final class ScannerTests: XCTestCase {
 
         root.sortRecursively(FileNodeSort(field: .name, ascending: true), mode: .logical)
         XCTAssertEqual(root.children.map(\.name), ["Big.txt", "medium", "small.txt"])
+        try write("medium/y.txt", bytes: 20)
+        let counted = try await DiskScanner().scan(root: temp).root
+        counted.sortRecursively(FileNodeSort(field: .itemCount, ascending: false), mode: .logical)
+        XCTAssertEqual(counted.children.first?.name, "medium")
+
+        let early = Date(timeIntervalSince1970: 1_000)
+        let late = Date(timeIntervalSince1970: 2_000)
+        try FileManager.default.setAttributes([.modificationDate: late], ofItemAtPath: temp.appendingPathComponent("small.txt").path)
+        try FileManager.default.setAttributes([.modificationDate: early], ofItemAtPath: temp.appendingPathComponent("Big.txt").path)
+        let dated = try await DiskScanner().scan(root: temp).root
+        dated.sortRecursively(FileNodeSort(field: .modificationDate, ascending: false), mode: .logical)
+        XCTAssertLessThan(dated.children.firstIndex(where: { $0.name == "small.txt" })!,
+                          dated.children.firstIndex(where: { $0.name == "Big.txt" })!)
+        dated.sortRecursively(FileNodeSort(field: .modificationDate, ascending: true), mode: .logical)
+        XCTAssertLessThan(dated.children.firstIndex(where: { $0.name == "Big.txt" })!,
+                          dated.children.firstIndex(where: { $0.name == "small.txt" })!)
+
     }
 
     func testFirmlinkTwinsParsingAndExclusion() {

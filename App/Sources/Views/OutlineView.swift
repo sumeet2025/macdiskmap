@@ -7,12 +7,8 @@ struct OutlineView: View {
     @ObservedObject var session: ScanSession
     let root: FileNode
 
-    @State private var sortOrder: [KeyPathComparator<FileNode>] = [
-        KeyPathComparator(\FileNode.allocatedSize, order: .reverse)
-    ]
-
     var body: some View {
-        Table([root], children: \.outlineChildren, selection: deferredBinding($session.selectedIDs), sortOrder: $sortOrder) {
+        Table([root], children: \.outlineChildren, selection: deferredBinding($session.selectedIDs), sortOrder: tableSortOrder) {
             TableColumn("Name", value: \.name) { node in
                 NameCell(node: node)
             }
@@ -59,14 +55,22 @@ struct OutlineView: View {
         .onDeleteCommand {
             model.beginBrowseDeletion()
         }
-        .onChange(of: sortOrder) { _, newValue in
-            guard let first = newValue.first else { return }
-            let sort = Self.nodeSort(from: first)
-            Task { @MainActor in
-                model.sort = sort
-            }
-        }
     }
+
+    /// Keeps the header arrow in sync with `model.sort` and the Size on Disk / File Size toggle.
+    private var tableSortOrder: Binding<[KeyPathComparator<FileNode>]> {
+        Binding(
+            get: { Self.comparators(for: model.sort, sizeMode: model.sizeMode) },
+            set: { newValue in
+                guard let first = newValue.first else { return }
+                let sort = Self.nodeSort(from: first)
+                Task { @MainActor in
+                    model.sort = sort
+                }
+            }
+        )
+    }
+
 
     private var sizeComparator: KeyPathComparator<FileNode> {
         model.sizeMode == .allocated
@@ -87,6 +91,23 @@ struct OutlineView: View {
             field = .size
         }
         return FileNodeSort(field: field, ascending: ascending)
+    }
+
+    static func comparators(for sort: FileNodeSort, sizeMode: SizeMode) -> [KeyPathComparator<FileNode>] {
+        let order: SortOrder = sort.ascending ? .forward : .reverse
+        switch sort.field {
+        case .name:
+            return [KeyPathComparator(\FileNode.name, order: order)]
+        case .itemCount:
+            return [KeyPathComparator(\FileNode.itemCount, order: order)]
+        case .modificationDate:
+            return [KeyPathComparator(\FileNode.modificationSortDate, order: order)]
+        case .size:
+            if sizeMode == .allocated {
+                return [KeyPathComparator(\FileNode.allocatedSize, order: order)]
+            }
+            return [KeyPathComparator(\FileNode.logicalSize, order: order)]
+        }
     }
 }
 

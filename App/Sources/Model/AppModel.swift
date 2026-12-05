@@ -776,6 +776,15 @@ extension AppModel {
         swap(&session.leftName, &session.rightName)
         swap(&session.leftScannedAt, &session.rightScannedAt)
         swap(&session.leftFromCache, &session.rightFromCache)
+        if session.sort.side == .left {
+            var next = session.sort
+            next.side = .right
+            session.applySort(next)
+        } else if session.sort.side == .right {
+            var next = session.sort
+            next.side = .left
+            session.applySort(next)
+        }
         session.selectedIDs = []
         session.anchorID = nil
         session.expanded = []

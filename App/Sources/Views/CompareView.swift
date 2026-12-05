@@ -5,8 +5,9 @@ import MacDiskMapKit
 /// Fixed column widths shared by the headers and the rows, so every pane lines up.
 private enum Col {
     static let size: CGFloat = 76
-    static let items: CGFloat = 52
-    static let modified: CGFloat = 118
+    static let delta: CGFloat = 52
+    static let items: CGFloat = 48
+    static let modified: CGFloat = 110
     static let status: CGFloat = 92
     static let rowHeight: CGFloat = 24
 }
@@ -330,6 +331,26 @@ private struct CompareToolbar: View {
             .frame(width: 170)
             .help("Size only ignores dates (useful for a phone and a backup whose copies got new dates). Size and date also treats dates that differ by a whole number of hours as the same, and ignores differences of up to 2 seconds. Contents compares SHA-256 of Mac files only.")
 
+            Toggle("Folders first", isOn: Binding(
+                get: { session.sort.foldersFirst },
+                set: { var next = session.sort; next.foldersFirst = $0; session.applySort(next) }
+            ))
+            .toggleStyle(.checkbox)
+            .help("Keep folders above files at every level")
+
+            if session.sort.field == .size || session.sort.field == .modificationDate {
+                Picker("Sort by", selection: Binding(
+                    get: { session.sort.side },
+                    set: { var next = session.sort; next.side = $0; session.applySort(next) }
+                )) {
+                    Text("Larger/newer of both").tag(CompareSortSide.both)
+                    Text("Left side").tag(CompareSortSide.left)
+                    Text("Right side").tag(CompareSortSide.right)
+                }
+                .fixedSize()
+                .help("Which side's size or date to sort by. One-sided rows use the value that exists.")
+            }
+
             Spacer()
 
             if !session.selectedIDs.isEmpty {
@@ -433,9 +454,9 @@ private struct CompareRowsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                ColumnTitles()
+                ColumnTitles(session: session)
                 Divider()
-                ColumnTitles()
+                ColumnTitles(session: session)
             }
             .frame(height: 22)
             .background(.bar)
@@ -519,18 +540,62 @@ private struct CompareRowsView: View {
 }
 
 private struct ColumnTitles: View {
+    @ObservedObject var session: CompareSession
+
     var body: some View {
         HStack(spacing: 0) {
-            Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Size").frame(width: Col.size, alignment: .trailing)
-            Text("Items").frame(width: Col.items, alignment: .trailing)
-            Text("Modified").frame(width: Col.modified, alignment: .leading).padding(.leading, 8)
-            Text("Status").frame(width: Col.status, alignment: .leading).padding(.leading, 6)
+            header("Name", field: .name, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            header("Size", field: .size, alignment: .trailing)
+                .frame(width: Col.size, alignment: .trailing)
+            header("Δ", field: .sizeDifference, alignment: .trailing)
+                .frame(width: Col.delta, alignment: .trailing)
+                .help("Size difference between the two sides")
+            Text("Items")
+                .frame(width: Col.items, alignment: .trailing)
+            header("Modified", field: .modificationDate, alignment: .leading)
+                .frame(width: Col.modified, alignment: .leading)
+                .padding(.leading, 8)
+            header("Status", field: .status, alignment: .leading)
+                .frame(width: Col.status, alignment: .leading)
+                .padding(.leading, 6)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
+    }
+
+    private func header(_ title: String, field: CompareSortField, alignment: Alignment) -> some View {
+        let active = session.sort.field == field
+        return Button {
+            session.clickSort(field)
+        } label: {
+            HStack(spacing: 2) {
+                Text(title)
+                    .fontWeight(active ? .semibold : .regular)
+                    .foregroundStyle(active ? Color.primary : Color.secondary)
+                if active {
+                    Image(systemName: session.sort.ascending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help(for: field))
+    }
+
+    private func help(for field: CompareSortField) -> String {
+        switch field {
+        case .name: return "Sort by name"
+        case .status: return "Sort by status: differences first (only left, only right, different, identical)"
+        case .size: return "Sort by size. Use Sort by in the toolbar to pick the larger of both sides, or a specific side."
+        case .sizeDifference: return "Sort by the absolute size difference, biggest mismatches first"
+        case .modificationDate: return "Sort by modified date. Use Sort by in the toolbar to pick the newer of both sides, or a specific side."
+        }
     }
 }
 
@@ -561,6 +626,11 @@ private struct PaneCell: View {
     let toggle: () -> Void
 
     private var node: CompareNode { row.node }
+
+    private var deltaText: String {
+        let delta = CompareSort.sizeDifference(of: node)
+        return delta == 0 ? "—" : SizeFormatter.string(delta)
+    }
 
     var body: some View {
         if let side {
@@ -606,6 +676,10 @@ private struct PaneCell: View {
             Text(SizeFormatter.string(side.displaySize))
                 .monospacedDigit()
                 .frame(width: Col.size, alignment: .trailing)
+            Text(deltaText)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: Col.delta, alignment: .trailing)
             Text(side.kind == .directory ? side.itemCount.formatted() : "")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
