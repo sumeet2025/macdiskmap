@@ -65,6 +65,8 @@ struct AndroidPhone: Identifiable, Equatable {
 @MainActor
 final class AndroidDeviceStore: ObservableObject {
     @Published private(set) var phones: [AndroidPhone] = []
+    /// The read-only Apps view for each phone (over USB debugging), by phone key. See AndroidApps.swift.
+    @Published var apps: [String: PhoneAppsState] = [:]
 
     /// Whether an unplugged phone should stay listed (it has scans to show). Set by AppModel.
     var keepUnpluggedPhone: @MainActor (String) -> Bool = { _ in false }
@@ -102,6 +104,11 @@ final class AndroidDeviceStore: ObservableObject {
 
     func phone(_ key: String) -> AndroidPhone? {
         phones.first { $0.key == key }
+    }
+
+    /// The USB device for a phone, while it's plugged in.
+    func usbCandidate(_ key: String) -> USBPhoneCandidate? {
+        candidates[key]
     }
 
     func storage(_ ref: PhoneStorageRef) -> MTPStorageInfo? {
@@ -155,6 +162,7 @@ final class AndroidDeviceStore: ObservableObject {
     /// Drops a phone that is no longer plugged in.
     func forget(_ key: String) {
         disconnect(key)
+        apps[key] = nil
         phones.removeAll { $0.key == key && $0.state == .unplugged }
     }
 
@@ -249,10 +257,14 @@ final class AndroidDeviceStore: ObservableObject {
             connectAttempt[key, default: 0] += 1
         }
         candidates = Dictionary(found.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+        // USB debugging was just turned on: let the Apps view try again.
+        for (key, state) in apps where state.phase == .debuggingOff && candidates[key]?.adbInterfaceRegistryID != nil {
+            apps[key]?.phase = .idle
+        }
 
         var updated: [AndroidPhone] = phones.compactMap { phone in
             if foundKeys.contains(phone.key) { return phone }
-            guard keepUnpluggedPhone(phone.key) else { return nil }
+            guard keepUnpluggedPhone(phone.key) || apps[phone.key]?.report != nil else { return nil }
             var gone = phone
             gone.state = .unplugged
             return gone

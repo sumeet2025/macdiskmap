@@ -36,8 +36,10 @@ public final class IOUSBHostMTPTransport: MTPTransport {
     static let maxWriteChunk = 1 << 20
     private static let ioQueue = DispatchQueue(label: "MacDiskMap.USB.interface")
 
-    /// Opens the MTP interface with the given IORegistry entry ID (from `USBPhoneDirectory`).
-    public static func open(interfaceRegistryID: UInt64) throws -> IOUSBHostMTPTransport {
+    /// Opens the bulk interface with the given IORegistry entry ID (from `USBPhoneDirectory`): the MTP
+    /// interface, or the ADB interface (`busy` then supplies ADB's "in use" error).
+    public static func open(interfaceRegistryID: UInt64,
+                            busy: (String?) -> Error = { MTPError.deviceBusy(owner: $0) }) throws -> IOUSBHostMTPTransport {
         guard let matching = IORegistryEntryIDMatching(interfaceRegistryID) else { throw MTPError.deviceDisconnected }
         let service = IOServiceGetMatchingService(kIOMainPortDefault, matching) // consumes `matching`
         guard service != 0 else { throw MTPError.deviceDisconnected }
@@ -45,7 +47,7 @@ public final class IOUSBHostMTPTransport: MTPTransport {
 
         let number = UInt8(truncatingIfNeeded: USBRegistry.int(service, "bInterfaceNumber") ?? 0)
         let alternate = UInt8(truncatingIfNeeded: USBRegistry.int(service, "bAlternateSetting") ?? 0)
-        let interface = try openInterface(service)
+        let interface = try openInterface(service, busy: busy)
         do {
             return try IOUSBHostMTPTransport(interface: interface, number: number, alternate: alternate)
         } catch {
@@ -54,7 +56,7 @@ public final class IOUSBHostMTPTransport: MTPTransport {
         }
     }
 
-    private static func openInterface(_ service: io_service_t) throws -> IOUSBHostInterface {
+    private static func openInterface(_ service: io_service_t, busy: (String?) -> Error) throws -> IOUSBHostInterface {
         do {
             return try IOUSBHostInterface(__ioService: service, options: [], queue: ioQueue, interestHandler: nil)
         } catch {
@@ -70,7 +72,7 @@ public final class IOUSBHostMTPTransport: MTPTransport {
                                                     queue: ioQueue, interestHandler: nil) {
                 return seized
             }
-            throw MTPError.deviceBusy(owner: owner.map(USBRegistry.friendlyOwnerName))
+            throw busy(owner.map(USBRegistry.friendlyOwnerName))
         }
     }
 

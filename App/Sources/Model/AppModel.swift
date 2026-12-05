@@ -18,11 +18,12 @@ enum SidebarItem: Hashable {
     case folder(String) // chosen folder path
     case compare(UUID)  // a folder comparison
     case android(String) // phone storage, by PhoneStorageRef.sessionKey
+    case androidApps(String) // a phone's Apps view (USB debugging), by phone key
 
     var scanPath: String? {
         switch self {
         case .volume(let path), .folder(let path): return path
-        case .compare, .android: return nil
+        case .compare, .android, .androidApps: return nil
         }
     }
 
@@ -31,7 +32,7 @@ enum SidebarItem: Hashable {
         switch self {
         case .volume(let path), .folder(let path): return URL(fileURLWithPath: path).standardizedFileURL.path // AppModel.key(forPath:)
         case .android(let key): return key
-        case .compare: return nil
+        case .compare, .androidApps: return nil
         }
     }
 }
@@ -40,6 +41,7 @@ enum SidebarItem: Hashable {
 enum DetailMode: Equatable {
     case browse
     case compare(UUID)
+    case androidApps(String) // phone key
 }
 
 @MainActor
@@ -190,6 +192,9 @@ final class AppModel: ObservableObject {
         switch item {
         case .compare(let id):
             detailMode = .compare(id)
+        case .androidApps(let phoneKey):
+            detailMode = .androidApps(phoneKey)
+            loadPhoneApps(phoneKey)
         case .volume(let path), .folder(let path):
             detailMode = .browse
             let url = URL(fileURLWithPath: path, isDirectory: true)
@@ -445,6 +450,10 @@ final class AppModel: ObservableObject {
         if let key = sidebarSelection?.sessionKey, key.hasPrefix(prefix) {
             sidebarSelection = nil
         }
+        if sidebarSelection == .androidApps(phoneKey) {
+            sidebarSelection = nil
+            detailMode = .browse
+        }
         android.forget(phoneKey)
     }
 
@@ -474,7 +483,7 @@ extension AppModel {
         case .android(let key):
             guard let ref = android.ref(forSessionKey: key) else { return nil }
             return CompareEndpoint.phone(ref)
-        case .compare:
+        case .compare, .androidApps:
             return nil
         }
     }

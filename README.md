@@ -72,9 +72,21 @@ swift test
 
 If the phone shows **Unlock your phone**, unlock it and wait a few seconds. Android only shares the folders apps can see (photos, downloads, documents, media), not app data or the system, so the scanned total is usually smaller than the used space the phone reports. Sizes are file sizes; the phone doesn't report allocated blocks, so **Size on Disk** shows the same numbers.
 
+## Apps on an Android phone (USB debugging)
+
+File Transfer doesn't show installed apps, their data or cache. To see what they use, turn on USB debugging; the phone then gets an **Apps** item under it in the sidebar.
+
+1. On the phone, open **Settings › About phone** and tap **MIUI version** (**OS version** on HyperOS, **Build number** on most other phones) seven times.
+2. Open **Developer options** (**Settings › Additional settings** on Xiaomi, **Settings › System** on most others) and turn on **USB debugging**. Xiaomi's **USB debugging (Security settings)** switch isn't needed.
+3. Keep the phone unlocked and connected, click **Apps**, and when **Allow USB debugging?** appears, tick **Always allow from this computer** and tap **Allow**.
+
+The Apps view lists each app's size, data and cache in a sortable table and a treemap, and splits the used space into Apps, App data, Cache, Media & files, Other and System. It's read-only: it runs `dumpsys diskstats`, `pm list packages` and `getprop` and nothing else, so nothing is installed, removed or cleared. The per-app numbers are Android's own, which it refreshes about once a day while the phone is idle and charging.
+
+MacDiskMap speaks the adb protocol itself, so Android platform tools aren't required. It signs in with its own key, kept in `~/Library/Application Support/MacDiskMap/adbkey`; delete that file (and revoke USB debugging authorizations on the phone) to start over. If an adb server already holds the phone (from Android Studio or `adb`), MacDiskMap uses that `adb` instead. It looks in Homebrew (`brew install --cask android-platform-tools`), `~/Library/Android/sdk/platform-tools` and `ANDROID_HOME`. File Transfer and USB debugging can both be on at the same time.
+
 ## Privacy
 
-MacDiskMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac (and on an Android phone you connect), and nothing leaves it. It only writes to or deletes anything on a phone, or on your Mac, when you confirm a Copy or Move in the Compare view.
+MacDiskMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac (and on an Android phone you connect), and nothing leaves it. It only writes to or deletes anything on a phone, or on your Mac, when you confirm a Copy or Move in the Compare view. The Apps view never changes anything on the phone.
 
 ## License
 

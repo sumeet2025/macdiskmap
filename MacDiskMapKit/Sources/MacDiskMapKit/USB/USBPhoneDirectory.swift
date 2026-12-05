@@ -13,10 +13,13 @@ public struct USBPhoneCandidate: Hashable, Sendable, Identifiable {
     public var mtpInterfaceRegistryID: UInt64?
     public var mtpMatch: MTPInterfaceMatch?
     public var hasADB: Bool
+    /// The ADB (USB debugging) interface, a separate interface from MTP; present when USB debugging is on.
+    public var adbInterfaceRegistryID: UInt64?
 
     public init(deviceRegistryID: UInt64, vendorID: Int, productID: Int, vendorName: String? = nil,
                 productName: String? = nil, serialNumber: String? = nil, locationID: Int? = nil,
-                mtpInterfaceRegistryID: UInt64? = nil, mtpMatch: MTPInterfaceMatch? = nil, hasADB: Bool = false) {
+                mtpInterfaceRegistryID: UInt64? = nil, mtpMatch: MTPInterfaceMatch? = nil, hasADB: Bool = false,
+                adbInterfaceRegistryID: UInt64? = nil) {
         self.deviceRegistryID = deviceRegistryID
         self.vendorID = vendorID
         self.productID = productID
@@ -27,6 +30,7 @@ public struct USBPhoneCandidate: Hashable, Sendable, Identifiable {
         self.mtpInterfaceRegistryID = mtpInterfaceRegistryID
         self.mtpMatch = mtpMatch
         self.hasADB = hasADB
+        self.adbInterfaceRegistryID = adbInterfaceRegistryID
     }
 
     /// Stable across replugs when the phone reports a serial number (Android does).
@@ -92,9 +96,11 @@ public enum USBPhoneDirectory {
             var candidate = entry.candidate
             guard candidate.vendorID != USBDeviceClassifier.appleVendorID, entry.deviceClass != 9 else { continue } // hubs
             let interfaces = entry.interfaces
-            candidate.hasADB = interfaces.contains {
+            let adb = interfaces.first {
                 USBDeviceClassifier.isADB(interfaceClass: $0.interfaceClass, subclass: $0.subclass, protocol: $0.proto)
             }
+            candidate.hasADB = adb != nil
+            candidate.adbInterfaceRegistryID = adb?.registryID
             // Prefer the standard still-image class; older Android kernels use a vendor class named "MTP".
             let matches = interfaces.compactMap { iface in
                 USBDeviceClassifier.mtpMatch(interfaceClass: iface.interfaceClass, subclass: iface.subclass,

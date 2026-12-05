@@ -14,6 +14,8 @@ let package = Package(
                 // Android phones are read over MTP through IOUSBHost (Darwin only).
                 .linkedFramework("IOKit", .when(platforms: [.macOS])),
                 .linkedFramework("IOUSBHost", .when(platforms: [.macOS])),
+                // The USB debugging (ADB) key is created and used with Security.framework.
+                .linkedFramework("Security", .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(name: "MacDiskMapKitTests", dependencies: ["MacDiskMapKit"]),

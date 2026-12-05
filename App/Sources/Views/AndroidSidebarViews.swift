@@ -22,6 +22,11 @@ struct AndroidSidebarSection: View {
                         .tag(SidebarItem.android(key))
                         .contextMenu { phoneMenu(phone) }
                     }
+                    if phone.state != .unplugged || store.appsState(phone.key).report != nil {
+                        PhoneAppsRow(state: store.appsState(phone.key), connected: phone.state != .unplugged)
+                            .tag(SidebarItem.androidApps(phone.key))
+                            .contextMenu { phoneMenu(phone) }
+                    }
                 }
             }
         }

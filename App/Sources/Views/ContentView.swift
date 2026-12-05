@@ -108,7 +108,9 @@ struct DetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if case .compare = model.detailMode, let comparison = model.currentComparison {
+            if case .androidApps(let phoneKey) = model.detailMode {
+                PhoneAppsView(store: model.android, phoneKey: phoneKey)
+            } else if case .compare = model.detailMode, let comparison = model.currentComparison {
                 CompareView(session: comparison)
             } else {
                 browseBody
