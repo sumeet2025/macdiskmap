@@ -4,6 +4,32 @@ A native macOS disk-usage app: see which drives, folders and files are using spa
 
 **Status: M0 + M1 (first usable build).** Done: drives list, parallel scan with progress and cancel, sortable outline with sizes and "% of parent", treemap synced with the selection, drill-down and breadcrumbs, Reveal in Finder, Copy Path, "Size on Disk" / "File Size" toggle, Full Disk Access banner (with a Show App in Finder button and a clickable list of unreadables), and the About window. Next: pie chart and Move to Trash (M2), comparing and copying between two folders or a phone (M3, done), export and search (M4).
 
+
+## Download & install
+
+A ready-to-run build is on the [Releases](https://github.com/sumeet2025/macdiskmap/releases) page (macOS 14 or later, Apple Silicon and Intel). Every feature is included: the app is not sandboxed and is not on the App Store.
+
+1. Download the **MacDiskMap-*version*.dmg** file from the latest release.
+2. Open it and drag **MacDiskMap** into **Applications**.
+3. The first time you open it, macOS will say it can't verify the app, because this is an unsigned build of a free indie app. Then:
+   - **macOS 15 or later:** click OK (or Done), open **System Settings › Privacy & Security**, scroll to the message about MacDiskMap, and click **Open Anyway**. You may need to confirm with your password or Touch ID.
+   - **macOS 14 or earlier:** in Finder, **right-click** (or Control-click) MacDiskMap in Applications, choose **Open**, then confirm.
+4. Optional, if you'd rather clear the quarantine flag in Terminal:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/MacDiskMap.app
+   ```
+
+5. For a complete scan of the startup disk, grant **Full Disk Access**: System Settings › Privacy & Security › Full Disk Access, click +, add MacDiskMap from Applications, turn the switch on, then quit and reopen the app (the in-app banner has a **Show App in Finder** button if you need it).
+
+Each release includes `SHA256SUMS.txt`. To check a download:
+
+```bash
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+To build from source instead, see [Build](#build). How I cut a release is in [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Build
 
 You need a Mac with Xcode 16 or later (macOS 14 Sonoma or later to run the app).
