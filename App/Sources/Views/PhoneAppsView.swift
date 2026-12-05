@@ -196,89 +196,95 @@ struct PhoneAppsView: View {
     @ViewBuilder
     private func loadedBody(_ report: AndroidAppsReport, state: PhoneAppsState) -> some View {
         let shown = rows(report)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title(report)).font(.title3.weight(.semibold))
-                    Text(subtitle(report, state: state))
+        // One stack, like the scan results: header stays below the toolbar, table fills the rest.
+        // A loose group of views lets Table promote itself to a NavigationSplitView column and
+        // collapses the sidebar.
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title(report)).font(.title3.weight(.semibold))
+                        Text(subtitle(report, state: state))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("Show", selection: $filter) {
+                        ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    Button {
+                        load(force: true)
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .disabled(state.phase.isWorking)
+                }
+                StorageBreakdownView(report: report)
+                ForEach(report.notes, id: \.self) { note in
+                    Label(note, systemImage: "info.circle")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Picker("Show", selection: $filter) {
-                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                Button {
-                    load(force: true)
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .disabled(state.phase.isWorking)
             }
-            StorageBreakdownView(report: report)
-            ForEach(report.notes, id: \.self) { note in
-                Label(note, systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(12)
-        .background(.bar)
-
-        if report.apps.isEmpty {
-            VStack(spacing: 8) {
-                Text("No per-app sizes yet").font(.title3)
-                Text(report.diskStats.appListProblem ?? "Android didn't report any apps.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 460)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            HSplitView {
-                Table(shown, selection: $selection, sortOrder: $sortOrder) {
-                    TableColumn("Name", value: \.name) { app in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(app.name).lineLimit(1)
-                            Text(app.packageName)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .help(app.packageName)
-                    }
-                    .width(min: 180, ideal: 260)
-                    TableColumn("Type", value: \.kindLabel) { app in
-                        Text(app.kindLabel).foregroundStyle(.secondary)
-                    }
-                    .width(min: 50, ideal: 60)
-                    TableColumn("App", value: \.appBytes) { app in sizeText(app.appBytes) }
-                        .width(min: 60, ideal: 80)
-                    TableColumn("Data", value: \.dataBytes) { app in sizeText(app.dataBytes) }
-                        .width(min: 60, ideal: 80)
-                    TableColumn("Cache", value: \.cacheBytes) { app in sizeText(app.cacheBytes) }
-                        .width(min: 60, ideal: 80)
-                    TableColumn("Total", value: \.totalBytes) { app in
-                        sizeText(app.totalBytes).fontWeight(.semibold)
-                    }
-                    .width(min: 70, ideal: 90)
-                }
-                .frame(minWidth: 520)
-                AppsTreemap(apps: shown, selection: $selection)
-                    .frame(minWidth: 280)
-            }
-            HStack {
-                Text("Read-only. App sizes are Android's own figures, which it updates about once a day while the phone is charging and idle. Data doesn't include cache.")
-                Spacer()
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .padding(12)
             .background(.bar)
+
+            if report.apps.isEmpty {
+                VStack(spacing: 8) {
+                    Text("No per-app sizes yet").font(.title3)
+                    Text(report.diskStats.appListProblem ?? "Android didn't report any apps.")
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 460)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                HSplitView {
+                    Table(shown, selection: $selection, sortOrder: $sortOrder) {
+                        TableColumn("Name", value: \.name) { app in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(app.name).lineLimit(1)
+                                Text(app.packageName)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .help(app.packageName)
+                        }
+                        .width(min: 180, ideal: 260)
+                        TableColumn("Type", value: \.kindLabel) { app in
+                            Text(app.kindLabel).foregroundStyle(.secondary)
+                        }
+                        .width(min: 50, ideal: 60)
+                        TableColumn("App", value: \.appBytes) { app in sizeText(app.appBytes) }
+                            .width(min: 60, ideal: 80)
+                        TableColumn("Data", value: \.dataBytes) { app in sizeText(app.dataBytes) }
+                            .width(min: 60, ideal: 80)
+                        TableColumn("Cache", value: \.cacheBytes) { app in sizeText(app.cacheBytes) }
+                            .width(min: 60, ideal: 80)
+                        TableColumn("Total", value: \.totalBytes) { app in
+                            sizeText(app.totalBytes).fontWeight(.semibold)
+                        }
+                        .width(min: 70, ideal: 90)
+                    }
+                    .frame(minWidth: 380)
+                    AppsTreemap(apps: shown, selection: $selection)
+                        .frame(minWidth: 240)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                HStack {
+                    Text("Read-only. App sizes are Android's own figures, which it updates about once a day while the phone is charging and idle. Data doesn't include cache.")
+                    Spacer()
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(.bar)
+            }
         }
     }
 

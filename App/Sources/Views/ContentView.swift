@@ -11,6 +11,9 @@ struct ContentView: View {
         } detail: {
             DetailView()
         }
+        // Keep the sidebar open when the Apps table appears; otherwise Table can
+        // take over as a split-view column and hide the left column.
+        .navigationSplitViewStyle(.balanced)
         .navigationTitle(navigationTitle)
         .toolbar {
             ToolbarItemGroup {
