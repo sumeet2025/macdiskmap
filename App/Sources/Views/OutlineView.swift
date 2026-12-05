@@ -48,13 +48,16 @@ struct OutlineView: View {
         .id("\(session.treeRevision)-\(model.sizeMode.rawValue)") // refresh on re-sort or size-mode change so the column header matches the toggle
         .contextMenu(forSelectionType: String.self) { ids in
             if let id = ids.first, let node = root.node(withID: id) {
-                NodeContextMenu(node: node)
+                NodeContextMenu(node: node, selectedIDs: ids)
             }
         } primaryAction: { ids in
             // Double-click: focus a folder in the treemap.
             if let id = ids.first, let node = root.node(withID: id), node.isDirectory {
                 model.setFocus(node)
             }
+        }
+        .onDeleteCommand {
+            model.beginBrowseDeletion()
         }
         .onChange(of: sortOrder) { _, newValue in
             guard let first = newValue.first else { return }
@@ -165,6 +168,7 @@ struct PercentCell: View {
 struct NodeContextMenu: View {
     @EnvironmentObject private var model: AppModel
     let node: FileNode
+    var selectedIDs: Set<String> = []
 
     var body: some View {
         if node.isDirectory {
@@ -174,5 +178,15 @@ struct NodeContextMenu: View {
             Button("Reveal in Finder") { model.revealInFinder(node) }
         }
         Button("Copy Path") { model.copyPath(node) }
+        Divider()
+        Button(model.isShowingPhone ? "Delete from Phone…" : "Move to Trash…") {
+            if !selectedIDs.isEmpty, let session = model.currentSession {
+                session.selectedIDs = selectedIDs
+            } else if let session = model.currentSession, session.selectedIDs.isEmpty {
+                session.selectedIDs = [node.id]
+            }
+            model.beginBrowseDeletion()
+        }
+        .keyboardShortcut(.delete, modifiers: .command)
     }
 }

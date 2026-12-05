@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import SpaceMapKit
 
 /// Bottom status bar: scan totals, selected item, and a Full Disk Access reminder if needed.
@@ -70,26 +71,47 @@ struct FullDiskAccessBanner: View {
 
     var body: some View {
         if !dismissed && !model.fullDiskAccessGranted && !model.isShowingPhone {
-            HStack(spacing: 10) {
-                Image(systemName: "lock.shield")
-                    .foregroundStyle(.orange)
-                Text(message)
-                Spacer()
-                Button("Open Privacy Settings") {
-                    FullDiskAccess.openSettings()
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Image(systemName: "lock.shield")
+                        .foregroundStyle(.orange)
+                    if permissionDeniedCount > 0 {
+                        Button {
+                            model.showingUnreadablePaths = true
+                        } label: {
+                            Text("\(permissionDeniedCount.formatted()) \(permissionDeniedCount == 1 ? "item" : "items") couldn't be read")
+                                .underline()
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show the paths that couldn't be read")
+                        Text("Grant Full Disk Access to include protected folders.")
+                    } else {
+                        Text("Without Full Disk Access, some protected folders are left out of scans.")
+                    }
+                    Spacer()
+                    Button("Open Privacy Settings") {
+                        FullDiskAccess.openSettings()
+                    }
+                    Button("Show App in Finder") {
+                        model.revealAppInFinder()
+                    }
+                    .help("Drag the app into the Full Disk Access list, then relaunch")
+                    Button {
+                        model.refreshVolumes()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .help("Check again")
+                    Button {
+                        dismissed = true
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .help("Dismiss")
                 }
-                Button {
-                    model.refreshVolumes()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .help("Check again")
-                Button {
-                    dismissed = true
-                } label: {
-                    Image(systemName: "xmark")
-                }
-                .help("Dismiss")
+                Text("Drag the app into the Full Disk Access list, then relaunch.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
             .font(.callout)
@@ -98,12 +120,42 @@ struct FullDiskAccessBanner: View {
             .background(Color.orange.opacity(0.12))
         }
     }
+}
 
-    private var message: String {
-        if permissionDeniedCount > 0 {
-            return "\(permissionDeniedCount.formatted()) item\(permissionDeniedCount == 1 ? "" : "s") couldn't be read. Grant Full Disk Access to include protected folders."
+/// The capped list of paths the last scan couldn't read.
+struct UnreadablePathsSheet: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let paths = model.result?.unreadablePaths ?? []
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Couldn't be read")
+                .font(.title3.weight(.semibold))
+            Text("These are the paths SpaceMap couldn't read. Grant the app Full Disk Access, then rescan, to include protected folders.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(paths, id: \.self) { path in
+                        Text(path)
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(minHeight: 120, maxHeight: 280)
+            HStack {
+                Spacer()
+                Button("OK") { dismiss() }
+                    .keyboardShortcut(.defaultAction)
+            }
         }
-        return "Without Full Disk Access, some protected folders are left out of scans."
+        .padding(20)
+        .frame(width: 560)
     }
 }
 
@@ -243,5 +295,79 @@ struct ScanSummaryHeader: View {
         guard used > 0 else { return false }
         let diff = abs(scanned - used)
         return diff > 1_000_000_000 && Double(diff) / Double(used) > 0.10
+    }
+}
+
+/// Confirmation before Move to Trash or a permanent phone delete. Nothing is removed until this is confirmed.
+struct DeletionConfirmationSheet: View {
+    let plan: DeletionPlan
+    let sourceName: String
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        let phone = plan.phoneCount > 0 && plan.macCount == 0
+        let mixed = plan.phoneCount > 0 && plan.macCount > 0
+        VStack(alignment: .leading, spacing: 12) {
+            Text(phone ? "Delete \(countLabel) from the phone?" : "Move \(countLabel) to the Trash?")
+                .font(.title3.weight(.semibold))
+            Text("From “\(sourceName)”.")
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 3) {
+                if plan.fileCount > 0 {
+                    Text("\(plan.fileCount.formatted()) \(plan.fileCount == 1 ? "file" : "files") · \(SizeFormatter.string(plan.totalBytes))")
+                        .fontWeight(.medium)
+                }
+                if plan.folderCount > 0 {
+                    Text("\(plan.folderCount.formatted()) \(plan.folderCount == 1 ? "folder" : "folders"), including everything in them")
+                }
+            }
+            if phone || mixed {
+                Label(phone
+                      ? "A phone has no Trash. This permanently deletes the items and can't be undone."
+                      : "Items on the phone will be permanently deleted (a phone has no Trash). Items on the Mac go to the Trash.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("You can restore them from the Trash later.")
+                    .foregroundStyle(.secondary)
+            }
+            DisclosureGroup("Items (\(plan.items.count.formatted()))") {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(plan.items.prefix(200)) { item in
+                            HStack {
+                                Image(systemName: item.isDirectory ? "folder" : "doc")
+                                    .foregroundStyle(.secondary)
+                                Text(item.entry.relativePath.isEmpty ? item.entry.name : item.entry.relativePath)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer()
+                                Text(SizeFormatter.string(item.size))
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            .font(.caption)
+                        }
+                    }
+                }
+                .frame(height: 120)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                Button(phone ? "Delete" : "Move to Trash", action: onConfirm)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520)
+    }
+
+    private var countLabel: String {
+        let n = plan.items.count
+        return "\(n.formatted()) \(n == 1 ? "item" : "items")"
     }
 }

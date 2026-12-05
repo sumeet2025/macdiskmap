@@ -139,6 +139,8 @@ final class CompareSession: ObservableObject, Identifiable {
     @Published var leftName = ""
     @Published var rightName = ""
     @Published var options = CompareOptions()
+    /// Once the user picks a Compare-by mode, choosing a phone no longer changes it.
+    var userPickedMode = false
 
     @Published var phase: ComparePhase = .idle
     @Published var stage: CompareStage = .scanning
@@ -168,6 +170,16 @@ final class CompareSession: ObservableObject, Identifiable {
     @Published var outcome: TransferOutcome?
     /// A line for the status bar: what the last transfer did, or why nothing happened.
     @Published var notice: String?
+
+    /// The file trees last used for this comparison, patched in place after a copy, move or delete
+    /// so the next compare doesn't have to rescan a phone.
+    var leftTree: FileNode?
+    var rightTree: FileNode?
+
+    @Published var pendingDeletion: DeletionPlan?
+    /// True when `pendingDeletion` is for the left pane; false for the right.
+    var deletionFromLeft = true
+    @Published var deletionRunning = false
 
     var task: Task<Void, Never>?
     var generation = 0

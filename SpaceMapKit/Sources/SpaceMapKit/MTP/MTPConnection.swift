@@ -97,6 +97,16 @@ public final class MTPConnection: @unchecked Sendable {
         }
     }
 
+    /// Re-lists one already-scanned folder on this connection and patches `folder` in place.
+    public func refreshFolder(_ folder: FileNode, handle: UInt32, storage: MTPStorageInfo) async throws {
+        let info = deviceInfo
+        try await perform { session, isCancelled in
+            try MTPScanner().refreshChildren(of: folder, handle: handle, session: session, storage: storage,
+                                             canPropValue: info?.supports(MTPOperation.getObjectPropValue) ?? true,
+                                             isCancelled: isCancelled)
+        }
+    }
+
     /// Closes the session and releases the USB interface. Safe to call more than once.
     public func close() {
         queue.async { [self] in closeOnQueue() }

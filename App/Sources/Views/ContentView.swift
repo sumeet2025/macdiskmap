@@ -62,7 +62,30 @@ struct ContentView: View {
                 }
                 .disabled(!model.canRevealInFinder(model.actionTarget))
                 .help("Reveal the selected item in Finder")
+
+                if model.detailMode == .browse {
+                    Button {
+                        model.beginBrowseDeletion()
+                    } label: {
+                        Label(model.isShowingPhone ? "Delete" : "Move to Trash", systemImage: "trash")
+                    }
+                    .disabled(model.selectedIDs.isEmpty || model.isScanning || model.phase != .finished || model.browseDeletionRunning)
+                    .help(model.isShowingPhone ? "Permanently delete the selected items from the phone (⌘⌫)" : "Move the selected items to the Trash (⌘⌫)")
+                    .keyboardShortcut(.delete, modifiers: .command)
+                }
             }
+        }
+        .sheet(isPresented: Binding(get: { model.pendingBrowseDeletion != nil }, set: { if !$0 { model.pendingBrowseDeletion = nil } })) {
+            if let plan = model.pendingBrowseDeletion {
+                DeletionConfirmationSheet(plan: plan,
+                                          sourceName: model.currentSession?.displayName ?? "this location",
+                                          onCancel: { model.cancelBrowseDeletion() },
+                                          onConfirm: { model.confirmBrowseDeletion() })
+            }
+        }
+        .sheet(isPresented: $model.showingUnreadablePaths) {
+            UnreadablePathsSheet()
+                .environmentObject(model)
         }
         .onAppear {
             Task { @MainActor in

@@ -28,6 +28,15 @@ struct SpaceMapApp: App {
                     model.chooseFoldersToCompare()
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
+                Button("Move to Trash…") {
+                    if let comparison = model.currentComparison {
+                        model.beginDeletion(comparison, fromLeft: true)
+                    } else {
+                        model.beginBrowseDeletion()
+                    }
+                }
+                .keyboardShortcut(.delete, modifiers: .command)
+                .disabled(model.currentComparison == nil && (model.selectedIDs.isEmpty || model.phase != .finished))
             }
             CommandMenu("View") {
                 Toggle("Show Disk Images", isOn: $model.showDiskImages)

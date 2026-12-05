@@ -91,6 +91,10 @@ public struct TransferReport: Sendable, Equatable {
     public var skipped: [String] = []
     public var failures: [TransferFailure] = []
     public var cancelled = false
+    /// Destination paths that were actually written (after Keep Both renaming).
+    public var writtenPaths: [String] = []
+    /// Source paths removed after a verified move.
+    public var removedSourcePaths: [String] = []
 
     public init() {}
 
@@ -160,12 +164,14 @@ public struct TransferEngine {
                 case .createFolder:
                     try target.ensureFolder(path, existing: item.existing)
                     report.created += 1
+                    report.writtenPaths.append(path)
 
                 case .removeSourceOnly:
                     state.currentPath = path
                     progress?(state)
                     try source.remove(item.source)
                     report.sourceRemoved += 1
+                    report.removedSourcePaths.append(path)
                     state.filesDone += 1
                     progress?(state)
 
@@ -193,7 +199,10 @@ public struct TransferEngine {
         // A move leaves the source's emptied folders behind: remove those, deepest first.
         if kind == .move, !report.cancelled, report.failures.isEmpty {
             for folder in plan.sourceFolders.reversed() where !folder.relativePath.isEmpty {
-                if (try? source.removeFolderIfEmpty(folder)) == true { report.sourceRemoved += 1 }
+                if (try? source.removeFolderIfEmpty(folder)) == true {
+                    report.sourceRemoved += 1
+                    report.removedSourcePaths.append(folder.relativePath)
+                }
             }
         }
         progress?(state)
@@ -230,6 +239,8 @@ public struct TransferEngine {
             report.filesCopied += 1
             report.bytesCopied += size
             report.sourceRemoved += 1
+            report.writtenPaths.append(destination)
+            report.removedSourcePaths.append(item.source.relativePath)
             progress?(state)
             return
         }
@@ -262,11 +273,13 @@ public struct TransferEngine {
         state.filesDone += 1
         report.filesCopied += 1
         report.bytesCopied += size
+        report.writtenPaths.append(destination)
         progress?(state)
 
         if kind == .move {
             try source.remove(item.source)
             report.sourceRemoved += 1
+            report.removedSourcePaths.append(item.source.relativePath)
         }
     }
 }

@@ -69,6 +69,10 @@ final class AppModel: ObservableObject {
         }
     }
 
+    @Published var pendingBrowseDeletion: DeletionPlan?
+    @Published var browseDeletionRunning = false
+    @Published var showingUnreadablePaths = false
+
     @Published var fullDiskAccessGranted = true
     /// Mounted read-only disk images are hidden from the sidebar unless this is on.
     @Published var showDiskImages = UserDefaults.standard.bool(forKey: "SpaceMap.showDiskImages") {
@@ -253,6 +257,13 @@ final class AppModel: ObservableObject {
         // a Sendable AsyncStream and hop back to the main actor to mutate the session.
         session.task = Task { @MainActor [weak self] in
             let model = self
+            defer {
+                // Never leave the sidebar spinner running if this task ends without a finish call.
+                if session.generation == generation, session.phase == .scanning {
+                    model?.finishScanInterrupted(session, generation: generation, cancelled: false,
+                                                 message: "The scan ended unexpectedly.")
+                }
+            }
             let (stream, continuation) = AsyncStream<ScanProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
             let consumeProgress = Task { @MainActor in
                 for await progress in stream {
@@ -517,6 +528,7 @@ extension AppModel {
         session.phase = .idle
         session.notice = nil
         session.rebuildRows()
+        applyDefaultCompareMode(session)
         if session.canCompare { runComparison(session) }
     }
 
@@ -651,7 +663,8 @@ extension AppModel {
                 }
                 continuation.finish()
                 await consumeProgress.value
-                model?.finishComparison(session, generation: generation, result: result)
+                model?.finishComparison(session, generation: generation, result: result,
+                                        leftTree: leftTree, rightTree: rightTree)
             } catch is CancellationError {
                 continuation.finish()
                 await consumeProgress.value
@@ -683,13 +696,24 @@ extension AppModel {
         session.rightScannedAt = rightAt
     }
 
-    private func finishComparison(_ session: CompareSession, generation: Int, result: CompareResult) {
+    private func finishComparison(_ session: CompareSession, generation: Int, result: CompareResult,
+                                  leftTree: FileNode? = nil, rightTree: FileNode? = nil) {
         guard session.generation == generation else { return }
         session.result = result
+        session.leftTree = leftTree
+        session.rightTree = rightTree
         session.phase = .finished
         session.selectedIDs = session.selectedIDs.filter { session.node(withID: $0) != nil }
         if session.expanded.isEmpty { session.expandTopLevelDifferences() }
         session.rebuildRows()
+    }
+
+    /// Size-only is the useful default when a phone is involved: copies of phone files often get
+    /// a new modified date, which would otherwise make almost every file look different.
+    private func applyDefaultCompareMode(_ session: CompareSession) {
+        guard !session.userPickedMode else { return }
+        let phone = session.left?.isPhone == true || session.right?.isPhone == true
+        session.options.mode = phone ? .size : .sizeAndDate
     }
 
     private func finishComparisonInterrupted(_ session: CompareSession, generation: Int, cancelled: Bool, message: String?) {
@@ -908,10 +932,323 @@ extension AppModel {
             session.outcome = TransferOutcome(kind: plan.kind, direction: plan.direction, report: report)
         }
         guard report.created + report.filesCopied + report.sourceRemoved > 0 else { return }
-        // Read what changed again: the target always, the source too after a move.
-        var rescan: Set<PaneSide> = [sourceSide.other]
-        if plan.kind == .move { rescan.insert(sourceSide) }
-        runComparison(session, rescan: rescan)
+        Task { @MainActor [weak self] in
+            await self?.patchAfterTransfer(session, plan: plan, report: report, sourceSide: sourceSide)
+        }
+    }
+
+    // MARK: Patch trees after a transfer or delete (no full phone rescan)
+
+    /// Re-lists only the folders a transfer touched, then compares the two trees in memory.
+    private func patchAfterTransfer(_ session: CompareSession, plan: TransferPlan, report: TransferReport, sourceSide: PaneSide) async {
+        let targetSide = sourceSide.other
+        if let target = session.endpoint(targetSide) {
+            await refreshTrees(for: target, in: session, written: report.writtenPaths, removed: [])
+        }
+        if plan.kind == .move, let source = session.endpoint(sourceSide) {
+            await refreshTrees(for: source, in: session, written: [], removed: report.removedSourcePaths)
+        }
+        await recompareInMemory(session)
+    }
+
+    /// Scan-session and compare-session trees that represent this endpoint.
+    private func trees(for endpoint: CompareEndpoint, in comparison: CompareSession?) -> [FileNode] {
+        var result: [FileNode] = []
+        var seen = Set<ObjectIdentifier>()
+        func add(_ node: FileNode?) {
+            guard let node, seen.insert(ObjectIdentifier(node)).inserted else { return }
+            result.append(node)
+        }
+        if let comparison {
+            if comparison.left == endpoint { add(comparison.leftTree) }
+            if comparison.right == endpoint { add(comparison.rightTree) }
+        }
+        let key: String
+        switch endpoint {
+        case .folder(let url): key = Self.key(for: url)
+        case .phone(let ref): key = ref.sessionKey
+        }
+        add(sessions[key]?.root)
+        return result
+    }
+
+    private func refreshTrees(for endpoint: CompareEndpoint, in comparison: CompareSession?,
+                              written: [String], removed: [String]) async {
+        let trees = trees(for: endpoint, in: comparison)
+        for path in removed {
+            for tree in trees { _ = tree.detach(relativePath: path) }
+        }
+        switch endpoint {
+        case .folder(let url):
+            let sort = self.sort, mode = self.sizeMode
+            for path in written {
+                let dest = path.split(separator: "/").reduce(url) { $0.appendingPathComponent(String($1)) }
+                guard let node = try? FileNode.readLocal(url: dest) else { continue }
+                if node.kind == .directory, trees.contains(where: { $0.node(atRelativePath: path) != nil }) {
+                    continue // keep existing folder contents; the files in it are placed separately
+                }
+                for tree in trees { tree.place(node, atRelativePath: path, sort: sort, mode: mode) }
+            }
+        case .phone(let ref):
+            var folders = Set<String>()
+            for path in written {
+                var parent = RelativePath.split(path).parent
+                while true {
+                    folders.insert(parent)
+                    if parent.isEmpty { break }
+                    parent = RelativePath.split(parent).parent
+                }
+            }
+            for path in written {
+                // A created folder should be listed too, once its parent has been refreshed.
+                folders.insert(path)
+            }
+            let ordered = folders.sorted { $0.split(separator: "/").count < $1.split(separator: "/").count }
+            await refreshPhoneFolders(ordered, ref: ref, trees: trees)
+        }
+        let key: String
+        switch endpoint {
+        case .folder(let url): key = Self.key(for: url)
+        case .phone(let ref): key = ref.sessionKey
+        }
+        if let session = sessions[key] {
+            session.treeRevision += 1
+        }
+    }
+
+    private func refreshPhoneFolders(_ folders: [String], ref: PhoneStorageRef, trees: [FileNode]) async {
+        guard let target = android.scanTarget(for: ref) else { return }
+        let (connection, storage) = target
+        for relative in folders {
+            for tree in trees {
+                guard let node = tree.node(atRelativePath: relative), node.kind == .directory else { continue }
+                let handle = relative.isEmpty ? MTPHandle.root : UInt32(truncatingIfNeeded: node.objectID)
+                _ = try? await connection.refreshFolder(node, handle: handle, storage: storage)
+            }
+        }
+    }
+
+    /// Compares the already-patched trees; a phone is not scanned again.
+    func recompareInMemory(_ session: CompareSession) async {
+        guard let left = session.leftTree, let right = session.rightTree else {
+            runComparison(session)
+            return
+        }
+        session.task?.cancel()
+        session.generation += 1
+        let generation = session.generation
+        session.phase = .comparing
+        session.stage = .comparing
+        let options = session.options
+        let leftSnap = left.snapshot()
+        let rightSnap = right.snapshot()
+        session.task = Task { @MainActor [weak self] in
+            let model = self
+            do {
+                let result = try await FolderComparer().compare(leftTree: leftSnap, rightTree: rightSnap, options: options)
+                model?.finishComparison(session, generation: generation, result: result, leftTree: left, rightTree: right)
+            } catch is CancellationError {
+                model?.finishComparisonInterrupted(session, generation: generation, cancelled: true, message: nil)
+            } catch {
+                model?.finishComparisonInterrupted(session, generation: generation, cancelled: false, message: error.localizedDescription)
+            }
+        }
+    }
+
+    // MARK: Delete / Move to Trash
+
+    /// Browse mode: the selected items in the current outline or treemap (multi-select).
+    func beginBrowseDeletion() {
+        guard !browseDeletionRunning, pendingBrowseDeletion == nil, let session = currentSession, session.phase == .finished else { return }
+        guard let root = session.root else { return }
+        let ids = session.selectedIDs
+        let nodes = ids.compactMap { root.node(withID: $0) }
+        guard !nodes.isEmpty else { return }
+        var plan = DeletionPlanner.plan(nodes: nodes, isPhone: session.phone != nil)
+        plan.items.removeAll { $0.entry.relativePath.isEmpty }
+        guard !plan.isEmpty else { return }
+        pendingBrowseDeletion = plan
+    }
+
+    func cancelBrowseDeletion() { pendingBrowseDeletion = nil }
+
+    func confirmBrowseDeletion() {
+        guard let plan = pendingBrowseDeletion, let session = currentSession else { return }
+        pendingBrowseDeletion = nil
+        let phone = session.phone
+        let rootURL = session.url
+        let cancel = TransferCancel()
+        browseDeletionRunning = true
+
+        Task { @MainActor [weak self] in
+            let model = self
+            var report = DeletionReport()
+            do {
+                report = try await Self.executeDeletion(plan: plan, folder: phone == nil ? rootURL : nil,
+                                                        phoneRef: phone, phoneConnection: phone.flatMap { model?.android.scanTarget(for: $0)?.0 },
+                                                        cancel: cancel)
+            } catch is CancellationError {
+                report.cancelled = true
+            } catch {
+                report.failures.append(TransferFailure(relativePath: "", message: error.localizedDescription))
+            }
+            model?.finishBrowseDeletion(session, plan: plan, report: report)
+        }
+    }
+
+    /// Compare mode: delete the selected rows from one pane.
+    func beginDeletion(_ session: CompareSession, fromLeft: Bool) {
+        guard session.phase == .finished, !session.transferRunning, !session.deletionRunning, session.pendingDeletion == nil else { return }
+        let nodes = session.selectedNodes
+        guard !nodes.isEmpty else {
+            session.notice = "Select one or more items first."
+            return
+        }
+        let endpoint = fromLeft ? session.left : session.right
+        var plan = DeletionPlanner.plan(nodes: nodes, takeLeft: fromLeft, isPhone: endpoint?.isPhone == true)
+        plan.items.removeAll { $0.entry.relativePath.isEmpty }
+        if plan.isEmpty {
+            session.notice = "Nothing to delete on the \(fromLeft ? "left" : "right") side."
+            return
+        }
+        session.notice = nil
+        session.deletionFromLeft = fromLeft
+        session.pendingDeletion = plan
+    }
+
+    func cancelPendingDeletion(_ session: CompareSession) { session.pendingDeletion = nil }
+
+    func confirmDeletion(_ session: CompareSession) {
+        guard let plan = session.pendingDeletion, !session.deletionRunning else { return }
+        session.pendingDeletion = nil
+        let fromLeft = session.deletionFromLeft
+        guard let endpoint = fromLeft ? session.left : session.right else { return }
+        if let ref = endpoint.phoneRef, android.scanTarget(for: ref) == nil {
+            session.notice = "The phone isn't connected."
+            return
+        }
+        let cancel = TransferCancel()
+        session.transferCancel = cancel
+        session.deletionRunning = true
+
+        let folder = endpoint.folderURL
+        let phone = endpoint.phoneRef
+        let connection = phone.flatMap { android.scanTarget(for: $0)?.0 }
+
+        Task { @MainActor [weak self] in
+            let model = self
+            var report = DeletionReport()
+            do {
+                report = try await Self.executeDeletion(plan: plan, folder: folder, phoneRef: phone,
+                                                        phoneConnection: connection, cancel: cancel)
+            } catch is CancellationError {
+                report.cancelled = true
+            } catch {
+                report.failures.append(TransferFailure(relativePath: "", message: error.localizedDescription))
+            }
+            model?.finishCompareDeletion(session, plan: plan, report: report, fromLeft: fromLeft)
+        }
+    }
+
+    nonisolated private static func executeDeletion(plan: DeletionPlan, folder: URL?, phoneRef: PhoneStorageRef?,
+                                                    phoneConnection: MTPConnection?, cancel: TransferCancel) async throws -> DeletionReport {
+        if let phoneConnection, let phoneRef {
+            return try await phoneConnection.withPhoneEndpoints(storageIDs: [phoneRef.storageID]) { phones, isCancelled in
+                guard let endpoint = phones[phoneRef.storageID] else {
+                    var report = DeletionReport()
+                    report.failures.append(TransferFailure(relativePath: "", message: "The phone isn't connected."))
+                    return report
+                }
+                return DeletionEngine(endpoint: endpoint).run(plan: plan, isCancelled: { cancel.isSet || isCancelled() })
+            }
+        }
+        guard let folder else {
+            var report = DeletionReport()
+            report.failures.append(TransferFailure(relativePath: "", message: "There's nowhere to delete from."))
+            return report
+        }
+        return await Task.detached(priority: .userInitiated) {
+            DeletionEngine(endpoint: LocalTransferEndpoint(root: folder)).run(plan: plan, isCancelled: { cancel.isSet })
+        }.value
+    }
+
+    private func finishBrowseDeletion(_ session: ScanSession, plan: DeletionPlan, report: DeletionReport) {
+        browseDeletionRunning = false
+        applyDeletionReport(report, to: session.root)
+        session.selectedIDs = session.selectedIDs.filter { session.root?.node(withID: $0) != nil }
+        session.treeRevision += 1
+        for comparison in comparisons.values {
+            var touched = false
+            if let left = comparison.left, trees(for: left, in: comparison).contains(where: { $0 === session.root }) {
+                for path in report.removedPaths { _ = comparison.leftTree?.detach(relativePath: path) }
+                touched = true
+            }
+            if let right = comparison.right, trees(for: right, in: comparison).contains(where: { $0 === session.root }) {
+                for path in report.removedPaths { _ = comparison.rightTree?.detach(relativePath: path) }
+                touched = true
+            }
+            if touched {
+                Task { @MainActor [weak self] in
+                    await self?.recompareInMemory(comparison)
+                }
+            }
+        }
+        announceDeletion(report, plan: plan)
+    }
+
+    private func finishCompareDeletion(_ session: CompareSession, plan: DeletionPlan, report: DeletionReport, fromLeft: Bool) {
+        session.deletionRunning = false
+        session.transferCancel = nil
+        let endpoint = fromLeft ? session.left : session.right
+        if let endpoint {
+            for tree in trees(for: endpoint, in: session) {
+                applyDeletionReport(report, to: tree)
+            }
+            if let key: String = {
+                switch endpoint {
+                case .folder(let url): return Self.key(for: url)
+                case .phone(let ref): return ref.sessionKey
+                }
+            }() {
+                sessions[key]?.treeRevision += 1
+            }
+        }
+        if let root = session.result?.root {
+            for path in report.removedPaths { root.drop(relativePath: path, left: fromLeft) }
+        }
+        session.selectedIDs = session.selectedIDs.filter { session.node(withID: $0) != nil }
+        session.rebuildRows()
+        announceDeletion(report, plan: plan, on: session)
+        // Rebuild statuses and folder totals by comparing the patched trees in memory.
+        if !report.removedPaths.isEmpty {
+            Task { @MainActor [weak self] in
+                await self?.recompareInMemory(session)
+            }
+        }
+    }
+
+    private func applyDeletionReport(_ report: DeletionReport, to root: FileNode?) {
+        guard let root else { return }
+        for path in report.removedPaths { _ = root.detach(relativePath: path) }
+    }
+
+    private func announceDeletion(_ report: DeletionReport, plan: DeletionPlan, on session: CompareSession? = nil) {
+        var parts: [String] = []
+        if report.removed > 0 {
+            let verb = plan.phoneCount > 0 && plan.macCount == 0 ? "Deleted" : "Moved to Trash"
+            parts.append("\(verb) \(report.removed.formatted()) \(report.removed == 1 ? "item" : "items")")
+        }
+        if !report.failures.isEmpty { parts.append("\(report.failures.count.formatted()) failed") }
+        if report.cancelled { parts.append("cancelled") }
+        var text = parts.isEmpty ? "Nothing was deleted." : parts.joined(separator: " · ")
+        if !report.failures.isEmpty {
+            text += " · " + report.failures.map(\.message).prefix(3).joined(separator: " ")
+        }
+        if let session { session.notice = text }
+    }
+
+    func revealAppInFinder() {
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
     }
 }
 

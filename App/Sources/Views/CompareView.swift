@@ -39,6 +39,16 @@ struct CompareView: View {
         .sheet(item: $session.outcome) { outcome in
             TransferOutcomeSheet(outcome: outcome)
         }
+        .sheet(isPresented: Binding(get: { session.pendingDeletion != nil }, set: { if !$0 { session.pendingDeletion = nil } })) {
+            if let plan = session.pendingDeletion {
+                DeletionConfirmationSheet(
+                    plan: plan,
+                    sourceName: session.deletionFromLeft ? session.leftName : session.rightName,
+                    onCancel: { model.cancelPendingDeletion(session) },
+                    onConfirm: { model.confirmDeletion(session) }
+                )
+            }
+        }
     }
 
     @ViewBuilder
@@ -271,7 +281,7 @@ private struct CompareToolbar: View {
     @ObservedObject var session: CompareSession
 
     private var canAct: Bool {
-        session.phase == .finished && !session.selectedIDs.isEmpty && !session.transferRunning && session.pending == nil
+        session.phase == .finished && !session.selectedIDs.isEmpty && !session.transferRunning && !session.deletionRunning && session.pending == nil && session.pendingDeletion == nil
     }
 
     var body: some View {
@@ -309,9 +319,16 @@ private struct CompareToolbar: View {
             .keyboardShortcut("a", modifiers: .command)
             .help("Select every row shown (⌘A)")
             .disabled(session.rows.isEmpty)
-            Toggle("Compare contents", isOn: $session.options.compareContents)
-                .toggleStyle(.checkbox)
-                .help("Also compare file contents with SHA-256 (slower). Mac folders only: phone files are compared by size and date.")
+            Picker("Compare by", selection: Binding(
+                get: { session.options.mode },
+                set: { session.userPickedMode = true; session.options.mode = $0 }
+            )) {
+                ForEach(CompareMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            }
+            .frame(width: 170)
+            .help("Size only ignores dates (useful for a phone and a backup whose copies got new dates). Size and date also treats dates that differ by a whole number of hours as the same, and ignores differences of up to 2 seconds. Contents compares SHA-256 of Mac files only.")
 
             Spacer()
 
@@ -320,6 +337,15 @@ private struct CompareToolbar: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            Button("Delete Left") { model.beginDeletion(session, fromLeft: true) }
+                .keyboardShortcut(.delete, modifiers: [.command, .shift])
+                .disabled(!canAct)
+                .help("Delete the selected items from the left side (⇧⌘⌫). Phone items are permanently removed; Mac items go to the Trash.")
+            Button("Delete Right") { model.beginDeletion(session, fromLeft: false) }
+                .keyboardShortcut(.delete, modifiers: [.command, .option])
+                .disabled(!canAct)
+                .help("Delete the selected items from the right side (⌥⌘⌫). Phone items are permanently removed; Mac items go to the Trash.")
+            Divider().frame(height: 18)
             transferButton(.move, .rightToLeft)
             transferButton(.copy, .rightToLeft)
             Divider().frame(height: 18)
@@ -463,6 +489,15 @@ private struct CompareRowsView: View {
             if let url = row.node.right?.url { model.revealInFinder(url: url) }
         }
         .disabled(!(row.node.right?.isLocal ?? false))
+        Divider()
+        Button(session.left?.isPhone == true ? "Delete from Left (Phone)…" : "Move Left to Trash…") {
+            actDelete(row, fromLeft: true)
+        }
+        .disabled(!hasLeft)
+        Button(session.right?.isPhone == true ? "Delete from Right (Phone)…" : "Move Right to Trash…") {
+            actDelete(row, fromLeft: false)
+        }
+        .disabled(!hasRight)
     }
 
     /// A right-click on a row outside the selection acts on that row alone, like Finder.
@@ -472,6 +507,14 @@ private struct CompareRowsView: View {
             session.anchorID = row.id
         }
         model.beginTransfer(session, direction: direction, kind: kind)
+    }
+
+    private func actDelete(_ row: CompareRow, fromLeft: Bool) {
+        if !session.selectedIDs.contains(row.id) {
+            session.selectedIDs = [row.id]
+            session.anchorID = row.id
+        }
+        model.beginDeletion(session, fromLeft: fromLeft)
     }
 }
 

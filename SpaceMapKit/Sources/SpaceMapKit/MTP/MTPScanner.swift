@@ -235,6 +235,65 @@ public struct MTPScanner {
         return MTPScanOutcome(result: result, stats: stats)
     }
 
+    /// Re-lists the direct children of `folder` without walking the whole storage.
+    ///
+    /// Objects whose handle is still present keep their existing node (and a folder keeps its
+    /// already-scanned descendants). New objects are added; ones that disappeared are dropped.
+    /// Then totals are walked back up to the root. Used after a copy, move or delete so a
+    /// phone comparison doesn't need a full minute-long rescan.
+    public func refreshChildren(of folder: FileNode, handle: UInt32, session: MTPSession,
+                                storage: MTPStorageInfo, canPropValue: Bool = true,
+                                isCancelled: () -> Bool = { false }) throws {
+        if isCancelled() { throw CancellationError() }
+        let parentHandle = handle == 0 ? MTPHandle.root : handle
+        let handles = try session.getObjectHandles(storageID: storage.storageID, parent: parentHandle,
+                                                   timeout: options.transactionTimeout)
+        let children = handles.filter { $0 != handle && $0 != 0 && $0 != MTPHandle.root }
+
+        var existing: [UInt32: FileNode] = [:]
+        for child in folder.children {
+            existing[UInt32(truncatingIfNeeded: child.inode)] = child
+        }
+
+        var next: [FileNode] = []
+        var used = Set<String>()
+        for objectHandle in children {
+            if isCancelled() { throw CancellationError() }
+            if let kept = existing[objectHandle] {
+                next.append(kept)
+                used.insert(kept.url.lastPathComponent)
+                continue
+            }
+            let info = try session.getObjectInfo(objectHandle)
+            var size = info.size
+            if size == nil, canPropValue, !info.isFolder {
+                if case .unsigned(let big) = try? session.getObjectPropValue(handle: objectHandle,
+                                                                           property: MTPObjectProperty.objectSize,
+                                                                           dataType: MTPDataType.uint64) {
+                    size = big
+                }
+            }
+            let name = info.filename.isEmpty ? "Object \(objectHandle)" : info.filename
+            var component = name.replacingOccurrences(of: "/", with: "∕")
+            if component.isEmpty || component == "." || component == ".." { component = "Object \(objectHandle)" }
+            if used.contains(component) { component = "\(component) (#\(objectHandle))" }
+            used.insert(component)
+            let isFolder = info.isFolder
+            let node = FileNode(url: folder.url.appendingPathComponent(component), name: name,
+                                kind: isFolder ? .directory : .file,
+                                deviceID: UInt64(storage.storageID), inode: UInt64(objectHandle))
+            node.modificationDate = MTPDateTime.parse(info.modificationDate) ?? MTPDateTime.parse(info.captureDate)
+            if !isFolder {
+                let bytes = Int64(clamping: size ?? 0)
+                node.ownLogicalSize = bytes
+                node.ownAllocatedSize = bytes
+            }
+            node.aggregate()
+            next.append(node)
+        }
+        folder.replaceChildren(next)
+    }
+
     /// Responses meaning "this device can't do property lists this way", as opposed to a
     /// problem with one folder.
     static func propListUnsupported(_ error: MTPError) -> Bool {

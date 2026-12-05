@@ -1,14 +1,70 @@
 import Foundation
 
+/// How two files with the same size are judged.
+public enum CompareMode: String, Sendable, Hashable, CaseIterable, Identifiable {
+    /// Same size means identical; dates and contents are ignored.
+    case size
+    /// Same size and modification date (within the date tolerance) means identical.
+    case sizeAndDate
+    /// Same SHA-256 contents means identical. Mac files only; a phone side falls back to size and date.
+    case contents
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .size: return "Size only"
+        case .sizeAndDate: return "Size and date"
+        case .contents: return "Contents (Mac only)"
+        }
+    }
+}
+
 public struct CompareOptions: Sendable, Hashable {
     /// Also compare SHA-256 hashes of files that have the same size. Slower because it reads file contents.
     public var compareContents: Bool = false
     /// Two modification dates within this many seconds count as equal (some file systems store whole seconds).
-    public var dateTolerance: TimeInterval = 1.0
+    public var dateTolerance: TimeInterval = 2.0
     /// Compare modification dates at all. When off (and content check off), same-size files are "identical".
     public var compareDates: Bool = true
+    /// Treat dates that differ by a whole number of hours (1...14) as the same, within `dateTolerance`.
+    /// Catches a UTC date read as local time, or the other way around, which is common with phones.
+    public var ignoreHourTimezoneOffsets: Bool = true
 
     public init() {}
+
+    public init(mode: CompareMode, dateTolerance: TimeInterval = 2.0, ignoreHourTimezoneOffsets: Bool = true) {
+        self.dateTolerance = dateTolerance
+        self.ignoreHourTimezoneOffsets = ignoreHourTimezoneOffsets
+        self.mode = mode
+    }
+
+    /// The three-way choice shown in the Compare toolbar. Keeps `compareDates` / `compareContents` in step.
+    public var mode: CompareMode {
+        get {
+            if compareContents { return .contents }
+            if compareDates { return .sizeAndDate }
+            return .size
+        }
+        set {
+            compareContents = newValue == .contents
+            compareDates = newValue == .sizeAndDate
+        }
+    }
+
+    /// True when `a` and `b` count as the same modification date under these options.
+    public func datesMatch(_ a: Date, _ b: Date) -> Bool {
+        Self.datesMatch(a, b, tolerance: dateTolerance, ignoreHourTimezoneOffsets: ignoreHourTimezoneOffsets)
+    }
+
+    public static func datesMatch(_ a: Date, _ b: Date, tolerance: TimeInterval, ignoreHourTimezoneOffsets: Bool) -> Bool {
+        let delta = abs(a.timeIntervalSince(b))
+        if delta <= tolerance { return true }
+        guard ignoreHourTimezoneOffsets else { return false }
+        let hour = 3600.0
+        let hours = (delta / hour).rounded()
+        return hours >= 1 && hours <= 14 && abs(delta - hours * hour) <= tolerance
+    }
 }
 
 public struct CompareProgress: Sendable, Hashable {
@@ -295,11 +351,7 @@ public struct FolderComparer: Sendable {
             }
 
             if context.options.compareDates, let ld = l.modificationDate, let rd = r.modificationDate {
-                // Phones store whole seconds (some FAT-style cards, two); be a little more forgiving.
-                let tolerance = (l.isLocal && r.isLocal)
-                    ? context.options.dateTolerance
-                    : max(context.options.dateTolerance, 2.0)
-                if abs(ld.timeIntervalSince(rd)) > tolerance {
+                if !context.options.datesMatch(ld, rd) {
                     return .differentDate
                 }
             }

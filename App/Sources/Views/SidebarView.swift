@@ -88,37 +88,48 @@ struct SidebarView: View {
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom) {
-            HStack {
+            VStack(spacing: 8) {
                 Button {
                     model.chooseFolderAndScan()
                 } label: {
                     Label("Scan Folder…", systemImage: "folder.badge.plus")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .help("Scan a folder (⌘O)")
+
                 Button {
                     model.chooseFoldersToCompare()
                 } label: {
-                    Label("Compare…", systemImage: "arrow.left.arrow.right")
+                    Label("Compare Folders…", systemImage: "arrow.left.arrow.right")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .help("Compare two folders, drives or phones (⇧⌘C)")
-                Spacer()
-                Button {
-                    model.refreshVolumes()
-                    model.android.refresh()
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+
+                HStack {
+                    Spacer()
+                    Button {
+                        model.refreshVolumes()
+                        model.android.refresh()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Refresh drives and phones")
+                    Menu {
+                        Toggle("Show Disk Images", isOn: $model.showDiskImages)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("Sidebar options")
                 }
-                .help("Refresh drives and phones")
-                Menu {
-                    Toggle("Show Disk Images", isOn: $model.showDiskImages)
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help("Sidebar options")
             }
-            .buttonStyle(.borderless)
-            .padding(8)
+            .padding(10)
         }
         .onChange(of: model.sidebarSelection) { _, newValue in
             Task { @MainActor in
@@ -155,22 +166,36 @@ struct VolumeRow: View {
     }
 }
 
-/// Small indicator in the sidebar: scanning spinner, or a clock when a cached result is shown.
+/// Small indicator in the sidebar: a spinner only while that item is being scanned, then a checkmark.
+/// Observes the session directly so the badge doesn't stay on "scanning" after the scan finishes
+/// (a List row that only reads the session through AppModel can miss the change).
 struct ScanStateBadge: View {
     let session: ScanSession?
 
     var body: some View {
         if let session {
+            LiveScanBadge(session: session)
+        }
+    }
+}
+
+private struct LiveScanBadge: View {
+    @ObservedObject var session: ScanSession
+
+    var body: some View {
+        Group {
             if session.isScanning {
                 ProgressView()
                     .controlSize(.small)
                     .help("Scanning…")
-            } else if let date = session.scannedAt {
-                Image(systemName: "clock")
+            } else if session.scannedAt != nil {
+                Image(systemName: "checkmark.circle.fill")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .help("Scanned \(date.formatted(date: .abbreviated, time: .shortened))")
+                    .foregroundStyle(.green)
+                    .help(session.scannedAt.map { "Scanned \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Scanned")
             }
         }
+        // ProgressView in a List can keep spinning if the view identity doesn't change when it stops.
+        .id("\(session.id)-\(session.phase)-\(session.generation)-\(session.scannedAt?.timeIntervalSince1970 ?? 0)")
     }
 }

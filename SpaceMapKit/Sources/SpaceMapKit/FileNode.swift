@@ -72,7 +72,7 @@ public final class FileNode: Identifiable, @unchecked Sendable {
     /// local one.
     public var objectID: UInt64 { inode }
 
-    init(url: URL, name: String, kind: ItemKind, deviceID: UInt64, inode: UInt64) {
+    public init(url: URL, name: String, kind: ItemKind, deviceID: UInt64, inode: UInt64) {
         self.id = url.path
         self.url = url
         self.name = name
@@ -154,8 +154,80 @@ public final class FileNode: Identifiable, @unchecked Sendable {
         return copy
     }
 
+    /// Detaches `child` from this folder and walks the totals back up to the root.
+    @discardableResult
+    public func detach(child: FileNode) -> Bool {
+        guard let index = children.firstIndex(where: { $0 === child }) else { return false }
+        children.remove(at: index)
+        child.parent = nil
+        refreshTotalsUpward()
+        return true
+    }
+
+    /// Finds the descendant at `relativePath` from this node ("" is this node) and detaches it
+    /// from its parent. The root itself cannot be detached.
+    @discardableResult
+    public func detach(relativePath: String) -> FileNode? {
+        guard !relativePath.isEmpty, let found = node(atRelativePath: relativePath), let parent = found.parent else { return nil }
+        parent.detach(child: found)
+        return found
+    }
+
+    /// The descendant at a "/"-separated path from this node, or this node when `relativePath` is empty.
+    public func node(atRelativePath relativePath: String) -> FileNode? {
+        if relativePath.isEmpty { return self }
+        var current = self
+        for name in relativePath.split(separator: "/").map(String.init) {
+            guard let next = current.children.first(where: { $0.name == name }) else { return nil }
+            current = next
+        }
+        return current
+    }
+
+    /// Places `child` in this folder, replacing any existing child with the same name, then
+    /// refreshes totals up to the root. `child` is resorted among its new siblings.
+    public func adopt(_ child: FileNode, sort: FileNodeSort, mode: SizeMode) {
+        if let existing = children.first(where: { $0.name == child.name }) {
+            _ = detach(child: existing)
+        }
+        append(child: child)
+        children.sort { FileNode.compare($0, $1, sort: sort, mode: mode) }
+        refreshTotalsUpward()
+    }
+
+    /// Replaces the direct children (keeps each child's own subtree) and refreshes totals upward.
+    public func replaceChildren(_ next: [FileNode]) {
+        for child in children where !next.contains(where: { $0 === child }) {
+            child.parent = nil
+        }
+        children = []
+        for child in next { append(child: child) }
+        refreshTotalsUpward()
+    }
+
+    /// Recomputes this node's totals from its children's already-correct totals and walks up
+    /// to the root. Used after a deletion or a splice so a large tree doesn't have to be
+    /// re-aggregated from the leaves.
+    public func refreshTotalsUpward() {
+        var logical = isDuplicateHardLink ? 0 : ownLogicalSize
+        var allocated = allocatedContribution
+        var files = kind == .file ? 1 : 0
+        var folders = 0
+        for child in children {
+            logical += child.logicalSize
+            allocated += child.allocatedSize
+            files += child.fileCount
+            folders += child.isDirectory ? child.folderCount + 1 : child.folderCount
+        }
+        logicalSize = logical
+        allocatedSize = allocated
+        fileCount = files
+        folderCount = folders
+        parent?.refreshTotalsUpward()
+    }
+
     /// Recomputes totals bottom-up. Called once when the scan finishes.
-    func aggregate() {
+    public func aggregate() {
         // A duplicate hard link adds nothing in either mode: its inode is counted once per scan.
         var logical = isDuplicateHardLink ? 0 : ownLogicalSize
         var allocated = allocatedContribution
@@ -231,5 +303,53 @@ extension FileNode {
             if da == db { return a.name.localizedStandardCompare(b.name) == .orderedAscending }
             return ascending ? da < db : da > db
         }
+    }
+}
+
+extension FileNode {
+    /// A node for an existing local file or folder, without reading a folder's children.
+    public static func readLocal(url: URL) throws -> FileNode {
+        let url = url.standardizedFileURL
+        let (status, info) = POSIX.lstatPath(url.path)
+        if status != 0 {
+            let code = POSIX.currentErrno
+            if code == ENOENT { throw DiskScanner.ScanError.rootNotFound(url.path) }
+            throw DiskScanner.ScanError.rootUnreadable(url.path, reason: POSIX.errorDescription(code))
+        }
+        let kind = POSIX.kind(of: info.st_mode)
+        let node = FileNode(url: url, name: url.lastPathComponent, kind: kind,
+                            deviceID: UInt64(info.st_dev), inode: UInt64(info.st_ino))
+        node.modificationDate = POSIX.modificationDate(info)
+        if kind != .directory {
+            node.ownLogicalSize = Int64(info.st_size)
+            node.ownAllocatedSize = POSIX.allocatedBytes(info)
+        }
+        node.aggregate()
+        return node
+    }
+
+    /// Walks from this root down `relativePath`, creating missing folders as needed, and adopts `node`
+    /// as the last component (which should be named to match that component).
+    public func place(_ node: FileNode, atRelativePath relativePath: String, sort: FileNodeSort, mode: SizeMode) {
+        let parts = relativePath.split(separator: "/").map(String.init)
+        guard let last = parts.last else { return }
+        var folder = self
+        if parts.count > 1 {
+            for name in parts.dropLast() {
+                if let existing = folder.children.first(where: { $0.name == name && $0.kind == .directory }) {
+                    folder = existing
+                } else {
+                    let childURL = folder.url.appendingPathComponent(name)
+                    let created = FileNode(url: childURL, name: name, kind: .directory, deviceID: node.deviceID, inode: 0)
+                    created.aggregate()
+                    folder.adopt(created, sort: sort, mode: mode)
+                    folder = created
+                }
+            }
+        }
+        if node.name != last {
+            // Keep the on-disk name the caller already set; path's last component should match.
+        }
+        folder.adopt(node, sort: sort, mode: mode)
     }
 }

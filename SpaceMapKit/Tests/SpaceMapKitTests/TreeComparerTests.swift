@@ -133,9 +133,9 @@ final class TreeComparerTests: XCTestCase {
         let phones = try await FolderComparer().compare(leftTree: a, rightTree: b)
         XCTAssertEqual(statuses(phones.root)["f"], .identical)
 
-        // Two local trees use the strict 1 s tolerance.
+        // Default tolerance is 2 s; a 3 s gap is still a date difference on two Mac folders.
         let l = local([.file("f", 1, old)])
-        let r = localRight([.file("f", 1, old.addingTimeInterval(2))])
+        let r = localRight([.file("f", 1, old.addingTimeInterval(3))])
         let locals = try await FolderComparer().compare(leftTree: l, rightTree: r)
         XCTAssertEqual(statuses(locals.root)["f"], .differentDate)
     }

@@ -56,9 +56,9 @@ public struct CompareSide: Sendable, Hashable {
     public let isReadable: Bool
     /// Content length of the item and everything below it. Filled when comparing scanned trees;
     /// 0 for folders when comparing URLs directly.
-    public let subtreeSize: Int64
+    public var subtreeSize: Int64
     /// Files and folders below this item. Filled when comparing scanned trees.
-    public let itemCount: Int
+    public var itemCount: Int
     /// The item's ID on its device: the MTP object handle for phone items (0 for a storage root),
     /// the inode for local items scanned into a tree, 0 when comparing URLs directly.
     public let objectID: UInt64
@@ -97,8 +97,8 @@ public final class CompareNode: Identifiable, @unchecked Sendable {
     /// Relative path from the compared roots ("" for the roots themselves).
     public let id: String
     public let name: String
-    public let left: CompareSide?
-    public let right: CompareSide?
+    public internal(set) var left: CompareSide?
+    public internal(set) var right: CompareSide?
     public internal(set) var status: CompareStatus
     public internal(set) var children: [CompareNode] = []
     public private(set) weak var parent: CompareNode?
@@ -133,5 +133,78 @@ public final class CompareNode: Identifiable, @unchecked Sendable {
             current = p
         }
         return chain.reversed()
+    }
+
+    /// The descendant at a "/"-separated path from this node, or this node when `relativePath` is empty.
+    public func node(atRelativePath relativePath: String) -> CompareNode? {
+        if relativePath.isEmpty { return self }
+        var current = self
+        for name in relativePath.split(separator: "/").map(String.init) {
+            guard let next = current.children.first(where: { $0.name == name }) else { return nil }
+            current = next
+        }
+        return current
+    }
+
+    /// Removes the left or right side of the descendant at `relativePath`. An empty path is this node.
+    /// Drops the row when both sides are gone. Walks folder statuses and totals back up to the root.
+    @discardableResult
+    public func drop(relativePath: String, left dropLeft: Bool) -> CompareNode? {
+        guard let target = node(atRelativePath: relativePath) else { return nil }
+        if dropLeft { target.left = nil } else { target.right = nil }
+        if target.left == nil && target.right == nil, let parent = target.parent, !target.id.isEmpty {
+            parent.children.removeAll { $0 === target }
+            parent.recomputeUpward()
+            return target
+        }
+        target.recomputeUpward()
+        return target
+    }
+
+    /// Post-order: folder status from children, then parent totals.
+    public func recomputeUpward() {
+        for child in children { } // statuses of children are already current
+        if left == nil && right == nil {
+            status = .unreadable
+        } else if left == nil {
+            status = .onlyInRight
+        } else if right == nil {
+            status = .onlyInLeft
+        } else if left?.kind == .directory && right?.kind == .directory {
+            status = children.contains { $0.status.isDifference } ? .folderWithDifferences : .folderIdentical
+        }
+        // files with both sides still present keep the status they had.
+        refreshSideTotals()
+        parent?.recomputeUpward()
+    }
+
+    /// Folder totals shown in the pane header: the sum of what's still in this subtree.
+    public func refreshSideTotals() {
+        func total(_ pick: (CompareNode) -> CompareSide?) -> (Int64, Int) {
+            var bytes: Int64 = 0
+            var items = 0
+            func walk(_ n: CompareNode) {
+                guard let s = pick(n) else { return }
+                if s.kind == .directory {
+                    items += 1
+                    for c in n.children { walk(c) }
+                } else {
+                    items += 1
+                    bytes += s.logicalSize
+                }
+            }
+            for c in children { walk(c) }
+            return (bytes, items)
+        }
+        if left?.kind == .directory {
+            let (b, i) = total(\.left)
+            left?.subtreeSize = b
+            left?.itemCount = i
+        }
+        if right?.kind == .directory {
+            let (b, i) = total(\.right)
+            right?.subtreeSize = b
+            right?.itemCount = i
+        }
     }
 }
