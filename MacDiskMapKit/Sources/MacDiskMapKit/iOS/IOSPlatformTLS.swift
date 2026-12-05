@@ -121,7 +121,7 @@ final class SecureTransportStream: ByteStream {
 
         repeat {
             status = SSLHandshake(context)
-        } while status == OSStatus(errSSLServerAuthCompleted) || status == OSStatus(errSSLWouldBlock)
+        } while status == OSStatus(-9841) /* errSSLPeerAuthCompleted (errSSLServerAuthCompleted macro is not imported into Swift) */ || status == OSStatus(errSSLWouldBlock)
         guard status == noErr else {
             throw IOSDeviceError.tls("handshake failed (\(status))")
         }
