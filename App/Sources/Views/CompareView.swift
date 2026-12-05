@@ -8,7 +8,7 @@ private enum Col {
     static let delta: CGFloat = 52
     static let items: CGFloat = 48
     static let modified: CGFloat = 110
-    static let status: CGFloat = 92
+    static let gutter: CGFloat = 36
     static let rowHeight: CGFloat = 24
 }
 
@@ -455,7 +455,7 @@ private struct CompareRowsView: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 ColumnTitles(session: session)
-                Divider()
+                StatusGutterHeader(session: session)
                 ColumnTitles(session: session)
             }
             .frame(height: 22)
@@ -476,9 +476,13 @@ private struct CompareRowsView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(session.rows) { row in
-                            CompareRowView(row: row, selected: session.selectedIDs.contains(row.id)) {
-                                session.toggleExpanded(row.id)
-                            }
+                            CompareRowView(
+                                row: row,
+                                selected: session.selectedIDs.contains(row.id),
+                                toggle: { session.toggleExpanded(row.id) },
+                                copyToRight: { act(row, .leftToRight, .copy) },
+                                copyToLeft: { act(row, .rightToLeft, .copy) }
+                            )
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 let flags = NSEvent.modifierFlags
@@ -556,9 +560,6 @@ private struct ColumnTitles: View {
             header("Modified", field: .modificationDate, alignment: .leading)
                 .frame(width: Col.modified, alignment: .leading)
                 .padding(.leading, 8)
-            header("Status", field: .status, alignment: .leading)
-                .frame(width: Col.status, alignment: .leading)
-                .padding(.leading, 6)
         }
         .font(.caption)
         .foregroundStyle(.secondary)
@@ -603,11 +604,13 @@ private struct CompareRowView: View {
     let row: CompareRow
     let selected: Bool
     let toggle: () -> Void
+    let copyToRight: () -> Void
+    let copyToLeft: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             PaneCell(row: row, side: row.node.left, isLeft: true, toggle: toggle)
-            Divider()
+            StatusGutterCell(node: row.node, copyToRight: copyToRight, copyToLeft: copyToLeft)
             PaneCell(row: row, side: row.node.right, isLeft: false, toggle: toggle)
         }
         .frame(height: Col.rowHeight)
@@ -617,7 +620,7 @@ private struct CompareRowView: View {
     }
 }
 
-/// One side of one row: name, size, item count, date, status. A blank hatched cell when the item
+/// One side of one row: name, size, item count, date. A blank hatched cell when the item
 /// is missing from this side.
 private struct PaneCell: View {
     let row: CompareRow
@@ -689,17 +692,105 @@ private struct PaneCell: View {
                 .lineLimit(1)
                 .frame(width: Col.modified, alignment: .leading)
                 .padding(.leading, 8)
-            Label(label.text, systemImage: label.symbol)
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(label.color)
-                .lineLimit(1)
-                .frame(width: Col.status, alignment: .leading)
-                .padding(.leading, 6)
         }
         .font(.callout)
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .background(label.tint)
+    }
+}
+
+
+// MARK: Status gutter
+
+private struct StatusGutterHeader: View {
+    @ObservedObject var session: CompareSession
+
+    var body: some View {
+        let active = session.sort.field == .status
+        return Button {
+            session.clickSort(.status)
+        } label: {
+            HStack(spacing: 1) {
+                if active {
+                    Image(systemName: session.sort.ascending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.primary)
+                } else {
+                    Text("≠")
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Sort by status: differences first (only left, only right, different, identical)")
+        .frame(width: Col.gutter)
+        .background(Color.secondary.opacity(0.06))
+        .overlay(alignment: .leading) { Divider() }
+        .overlay(alignment: .trailing) { Divider() }
+    }
+}
+
+/// Narrow centre column: one coloured symbol for the row pair, Beyond Compare style.
+private struct StatusGutterCell: View {
+    let node: CompareNode
+    let copyToRight: () -> Void
+    let copyToLeft: () -> Void
+
+    private var info: CompareGutterInfo { CompareGutter.info(for: node) }
+
+    var body: some View {
+        marker
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(color)
+            .frame(width: Col.gutter, height: Col.rowHeight)
+            .background(Color.secondary.opacity(0.05))
+            .overlay(alignment: .leading) { Divider() }
+            .overlay(alignment: .trailing) { Divider() }
+            .help(info.tooltip)
+            .contextMenu {
+                Button("Copy →") { copyToRight() }
+                    .disabled(node.left == nil)
+                Button("Copy ←") { copyToLeft() }
+                    .disabled(node.right == nil)
+            }
+    }
+
+    @ViewBuilder
+    private var marker: some View {
+        switch info.marker {
+        case .onlyLeft:
+            Image(systemName: "arrow.left")
+        case .onlyRight:
+            Image(systemName: "arrow.right")
+        case .identical:
+            Text("=")
+        case .different:
+            Text("≠")
+        case .pointsLeft:
+            HStack(spacing: 1) {
+                Image(systemName: "arrow.left")
+                    .font(.system(size: 8, weight: .bold))
+                Text("≠")
+            }
+        case .pointsRight:
+            HStack(spacing: 1) {
+                Text("≠")
+                Image(systemName: "arrow.right")
+                    .font(.system(size: 8, weight: .bold))
+            }
+        case .unreadable:
+            Image(systemName: "lock.fill")
+        }
+    }
+
+    private var color: Color {
+        switch info.marker {
+        case .identical: return Color.secondary
+        default: return CompareStatusStyle.color(info.status)
+        }
     }
 }
 
