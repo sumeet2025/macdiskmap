@@ -16,7 +16,9 @@
 		62833E4DA6EDAFEBB6D2946B /* AndroidDevices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F84229E00D231E1B89E7358 /* AndroidDevices.swift */; };
 		65A37BA50B76EAC4509C735D /* IOSViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE1BED5EE8DBB4E7E7DCFFAF /* IOSViews.swift */; };
 		69AF7E1FB6EF3146AE5FD60E /* AndroidApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 164907842BDCBEF1A71A97C1 /* AndroidApps.swift */; };
+		6A6AA899DCC30D068EE48DAF /* AppRemovalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B778CA12F7EB4D42209D59 /* AppRemovalViews.swift */; };
 		78170502E227741718E348E8 /* MacDiskMapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7C6F739EE5A7B30AED4FDE1F /* MacDiskMapKit */; };
+		819CCAC9A2048FBB52897B27 /* AppRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */; };
 		901A86B511C98F76435AAA73 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EE2909CEA90AAC1AC3157CB /* AppModel.swift */; };
 		91A3E123DF07281D3C17174A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CEB8FF1BDBD79977B439D495 /* Assets.xcassets */; };
 		A66221F53D4F425EA069A3AF /* VolumeInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB043076F031494139FB5FE0 /* VolumeInfo.swift */; };
@@ -47,10 +49,12 @@
 		74D7AA02199016A6FB95FF8B /* OutlineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineView.swift; sourceTree = "<group>"; };
 		7A1F5BA0A479089058B5C80A /* TreemapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TreemapView.swift; sourceTree = "<group>"; };
 		7A4CE35F7708C94EB01C1918 /* PhoneAppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAppsView.swift; sourceTree = "<group>"; };
+		86B778CA12F7EB4D42209D59 /* AppRemovalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRemovalViews.swift; sourceTree = "<group>"; };
 		8722DD5835B7F1D7747CFFAF /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		B87606CA8908243509AAAA71 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
 		CB043076F031494139FB5FE0 /* VolumeInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeInfo.swift; sourceTree = "<group>"; };
 		CEB8FF1BDBD79977B439D495 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRemoval.swift; sourceTree = "<group>"; };
 		DAE09B48079B9A45B3130630 /* MacDiskMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacDiskMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E2644C02816200111F0DA4B9 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		EE1BED5EE8DBB4E7E7DCFFAF /* IOSViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSViews.swift; sourceTree = "<group>"; };
@@ -120,6 +124,7 @@
 			children = (
 				E2644C02816200111F0DA4B9 /* AboutView.swift */,
 				F18575AC88CF2440DAD518F1 /* AndroidSidebarViews.swift */,
+				86B778CA12F7EB4D42209D59 /* AppRemovalViews.swift */,
 				B87606CA8908243509AAAA71 /* CompareView.swift */,
 				416A1F7A05119C738F03D046 /* ContentView.swift */,
 				EE1BED5EE8DBB4E7E7DCFFAF /* IOSViews.swift */,
@@ -154,6 +159,7 @@
 				164907842BDCBEF1A71A97C1 /* AndroidApps.swift */,
 				4F84229E00D231E1B89E7358 /* AndroidDevices.swift */,
 				1EE2909CEA90AAC1AC3157CB /* AppModel.swift */,
+				D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */,
 				03F7F02F0FE59A61886169A6 /* CompareSession.swift */,
 				1EA0B5CDF4D6714D2595B408 /* IOSDevices.swift */,
 				05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */,
@@ -252,6 +258,8 @@
 				62833E4DA6EDAFEBB6D2946B /* AndroidDevices.swift in Sources */,
 				09B0D27D905717224316BB7A /* AndroidSidebarViews.swift in Sources */,
 				901A86B511C98F76435AAA73 /* AppModel.swift in Sources */,
+				819CCAC9A2048FBB52897B27 /* AppRemoval.swift in Sources */,
+				6A6AA899DCC30D068EE48DAF /* AppRemovalViews.swift in Sources */,
 				BF0F7D0F5C8843FB9DED5B5B /* CompareSession.swift in Sources */,
 				E3917E1183FC9A33D33779BE /* CompareView.swift in Sources */,
 				3BB7445F30E0C151FF23F9C1 /* ContentView.swift in Sources */,

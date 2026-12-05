@@ -46,8 +46,8 @@ struct PhoneAppsRow: View {
     }
 }
 
-/// Read-only list of a phone's apps with their app, data and cache sizes, a breakdown of the
-/// phone's used space, and a treemap.
+/// A phone's apps with their app, data and cache sizes, a breakdown of the phone's used space,
+/// and a treemap. User apps can be uninstalled or have their data cleared, after a confirmation.
 struct PhoneAppsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var store: AndroidDeviceStore
@@ -61,10 +61,14 @@ struct PhoneAppsView: View {
     @State private var filter: Filter = .all
     @State private var sortOrder = [KeyPathComparator(\AndroidAppUsage.totalBytes, order: .reverse)]
     @State private var selection: Set<AndroidAppUsage.ID> = []
+    @State private var pendingRemoval: PendingAppRemoval?
 
     var body: some View {
         let state = store.appsState(phoneKey)
         VStack(spacing: 0) {
+            if let removal = store.appRemovals[phoneKey] {
+                AppRemovalStrip(progress: removal) { store.dismissRemoval(phoneKey) }
+            }
             if let report = state.report {
                 if state.phase != .loaded {
                     statusStrip(state)
@@ -78,6 +82,55 @@ struct PhoneAppsView: View {
         .onAppear { load(force: false) }
         .onChange(of: state.phase) { _, phase in
             if phase == .idle { load(force: false) }
+        }
+        .sheet(item: $pendingRemoval) { pending in
+            AppRemovalConfirmSheet(pending: pending, warning: warning(pending)) {
+                pendingRemoval = nil
+                startRemoval(pending)
+            } onCancel: {
+                pendingRemoval = nil
+            }
+        }
+    }
+
+    // MARK: Uninstall / Clear Data
+
+    private var canRemove: Bool {
+        store.appRemovals[phoneKey]?.isRunning != true && !store.appsState(phoneKey).phase.isWorking
+    }
+
+    private func warning(_ pending: PendingAppRemoval) -> String {
+        let one = pending.items.count == 1
+        switch pending.action {
+        case .uninstall:
+            return one
+                ? "This uninstalls the app and deletes all its data from the phone. It can't be undone."
+                : "This uninstalls the apps and deletes all their data from the phone. It can't be undone."
+        case .clearData:
+            return (one ? "This deletes all the app's data" : "This deletes all the data of these apps")
+                + " from the phone (sign-ins, settings, downloads, databases and cache), as if freshly installed. It can't be undone."
+        }
+    }
+
+    /// Only user-installed apps are ever offered; system apps in the selection are skipped.
+    private func requestRemoval(_ action: AppRemovalAction, ids: Set<AndroidAppUsage.ID>, from list: [AndroidAppUsage]) {
+        guard canRemove else { return }
+        let picked = list.filter { ids.contains($0.id) }
+        let user = picked.filter { $0.kind == .user }
+        guard !user.isEmpty else { return }
+        pendingRemoval = PendingAppRemoval(
+            action: action,
+            items: user.map { AppRemovalItem(id: $0.packageName, name: $0.name, bytes: action == .uninstall ? $0.totalBytes : $0.dataBytes + $0.cacheBytes) },
+            skippedSystemApps: picked.count - user.count)
+    }
+
+    private func startRemoval(_ pending: PendingAppRemoval) {
+        let key = phoneKey
+        if pending.action == .uninstall {
+            selection.subtract(pending.items.map(\.id))
+        }
+        store.runAppRemoval(key, action: pending.action, items: pending.items) { [model] in
+            model.loadPhoneApps(key, force: true)
         }
     }
 
@@ -245,10 +298,24 @@ struct PhoneAppsView: View {
                 // Same shape as ResultsSplitView: the Table lives inside its own view, not as a
                 // direct child of HSplitView. A bare Table is promoted to a NavigationSplitView
                 // column, which hides the sidebar and lets the rows run under the title bar.
-                PhoneAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder)
+                PhoneAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder,
+                                      canRemove: canRemove) { action, ids in
+                    requestRemoval(action, ids: ids, from: shown)
+                }
                 HStack {
-                    Text("Read-only. App sizes are Android's own figures, which it updates about once a day while the phone is charging and idle. Data doesn't include cache.")
+                    Text("App sizes are Android's own figures, which it updates about once a day while the phone is charging and idle. Data doesn't include cache. Only apps you installed can be uninstalled or cleared.")
                     Spacer()
+                    let selectedUser = shown.filter { selection.contains($0.id) && $0.kind == .user }.count
+                    Button("Clear Data…") { requestRemoval(.clearData, ids: selection, from: shown) }
+                        .controlSize(.small)
+                        .disabled(selectedUser == 0 || !canRemove)
+                        .help("Delete the data of the selected apps you installed; the apps stay installed")
+                    Button(selectedUser > 1 ? "Uninstall \(selectedUser) Apps…" : "Uninstall…") {
+                        requestRemoval(.uninstall, ids: selection, from: shown)
+                    }
+                    .controlSize(.small)
+                    .disabled(selectedUser == 0 || !canRemove)
+                    .help("Uninstall the selected apps you installed, with their data")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -341,10 +408,13 @@ struct PhoneAppsResultsSplit: View {
     let apps: [AndroidAppUsage]
     @Binding var selection: Set<AndroidAppUsage.ID>
     @Binding var sortOrder: [KeyPathComparator<AndroidAppUsage>]
+    var canRemove = false
+    var onRemove: (AppRemovalAction, Set<AndroidAppUsage.ID>) -> Void = { _, _ in }
 
     var body: some View {
         HSplitView {
-            PhoneAppsTable(apps: apps, selection: $selection, sortOrder: $sortOrder)
+            PhoneAppsTable(apps: apps, selection: $selection, sortOrder: $sortOrder,
+                           canRemove: canRemove, onRemove: onRemove)
                 .frame(minWidth: 380)
             AppsTreemap(apps: apps, selection: $selection)
                 .frame(minWidth: 320)
@@ -356,6 +426,8 @@ private struct PhoneAppsTable: View {
     let apps: [AndroidAppUsage]
     @Binding var selection: Set<AndroidAppUsage.ID>
     @Binding var sortOrder: [KeyPathComparator<AndroidAppUsage>]
+    let canRemove: Bool
+    let onRemove: (AppRemovalAction, Set<AndroidAppUsage.ID>) -> Void
 
     var body: some View {
         Table(apps, selection: $selection, sortOrder: $sortOrder) {
@@ -385,6 +457,15 @@ private struct PhoneAppsTable: View {
                 sizeText(app.totalBytes).fontWeight(.semibold)
             }
             .width(min: 70, ideal: 90)
+        }
+        .contextMenu(forSelectionType: AndroidAppUsage.ID.self) { ids in
+            let user = apps.filter { ids.contains($0.id) && $0.kind == .user }.count
+            if !ids.isEmpty {
+                Button(user > 1 ? "Uninstall \(user) Apps…" : "Uninstall…") { onRemove(.uninstall, ids) }
+                    .disabled(user == 0 || !canRemove)
+                Button("Clear Data…") { onRemove(.clearData, ids) }
+                    .disabled(user == 0 || !canRemove)
+            }
         }
     }
 

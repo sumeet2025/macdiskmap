@@ -252,6 +252,17 @@ final class FakeStream: ByteStream {
 
     private func handleInstallation(_ message: [String: Any]) throws {
         device.record("instproxy:\(Plist.string(message["Command"]) ?? "")")
+        if Plist.string(message["Command"]) == "Uninstall" {
+            let id = Plist.string(message["ApplicationIdentifier"]) ?? ""
+            device.record("uninstall:\(id)")
+            guard device.apps.contains(where: { Plist.string($0["CFBundleIdentifier"]) == id }) else {
+                try sendFramed(["Error": "APIInternalError", "ErrorDescription": "Could not find \(id)"])
+                return
+            }
+            try sendFramed(["Status": "RemovingApplication", "PercentComplete": 50])
+            try sendFramed(["Status": "Complete"])
+            return
+        }
         device.setBrowse(Plist.dict(message["ClientOptions"]) ?? [:])
         let apps = device.apps
         let half = apps.count / 2

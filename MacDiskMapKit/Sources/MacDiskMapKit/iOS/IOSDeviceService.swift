@@ -130,6 +130,14 @@ public struct IOSDeviceService: Sendable {
         return try InstallationProxy.browse(connection)
     }
 
+    /// Uninstalls one user app, with all its documents and data. Uses its own service connection.
+    public func uninstall(udid: String, bundleID: String, onProgress: (Int) -> Void = { _ in }) throws {
+        let stream = try openService(InstallationProxy.serviceName, udid: udid, readTimeout: 300)
+        let connection = PlistStreamConnection(stream: stream)
+        defer { connection.close() }
+        try InstallationProxy.uninstall(connection, bundleID: bundleID, onProgress: onProgress)
+    }
+
     /// Scans the Camera Roll (/DCIM in the media area) over AFC.
     public func scanCameraRoll(udid: String, rootURL: URL, rootName: String = "Camera Roll",
                                isCancelled: () -> Bool = { false },
@@ -153,6 +161,21 @@ public enum IOSDeviceReader {
         } catch let error as IOSDeviceError where error.allowsToolFallback {
             guard let tools else { throw error }
             return (try tools.readOverview(udid: udid), tools.sourceName)
+        }
+    }
+
+    /// Uninstalls through the backend that read the app list: the libimobiledevice tools when
+    /// `viaTools`, otherwise the built-in connection (falling back to the tools like the reads do).
+    public static func uninstall(udid: String, bundleID: String, viaTools: Bool, service: IOSDeviceService,
+                                 tools: IMobileDeviceTools? = IMobileDeviceTools.locate()) throws {
+        if viaTools, let tools {
+            return try tools.uninstall(udid: udid, bundleID: bundleID)
+        }
+        do {
+            try service.uninstall(udid: udid, bundleID: bundleID)
+        } catch let error as IOSDeviceError where error.allowsToolFallback {
+            guard let tools else { throw error }
+            try tools.uninstall(udid: udid, bundleID: bundleID)
         }
     }
 

@@ -100,11 +100,13 @@ struct IOSAppsState {
     var attempt = 0
 }
 
-/// iPhones and iPads connected over USB, found through macOS's usbmuxd. Strictly read-only.
+/// iPhones and iPads connected over USB, found through macOS's usbmuxd. Read-only, except for uninstalling apps the user picks (AppRemoval.swift).
 @MainActor
 final class IOSDeviceStore: ObservableObject {
     @Published private(set) var devices: [IOSDeviceEntry] = []
     @Published private(set) var apps: [String: IOSAppsState] = [:]
+    /// Uninstall runs from the Apps view, by UDID. See AppRemoval.swift.
+    @Published var appRemovals: [String: AppRemovalProgress] = [:]
     /// Set when usbmuxd can't be reached at all.
     @Published private(set) var serviceProblem: String?
 

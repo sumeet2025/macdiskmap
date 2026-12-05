@@ -95,6 +95,40 @@ public struct IMobileDeviceTools: Sendable {
         throw lastError
     }
 
+    /// `ideviceinstaller -U <id>` (older) or `ideviceinstaller uninstall <id>` (newer).
+    public func uninstall(udid: String, bundleID: String) throws {
+        guard let installer = ideviceinstaller else {
+            throw IOSDeviceError.tool("ideviceinstaller isn't installed (brew install ideviceinstaller).")
+        }
+        guard !bundleID.isEmpty, !bundleID.hasPrefix("-") else { throw IOSDeviceError.uninstallFailed("invalid app ID") }
+        let attempts: [[String]] = [
+            ["-u", udid, "-U", bundleID],
+            ["-u", udid, "uninstall", bundleID],
+        ]
+        var lastError: Error = IOSDeviceError.tool("ideviceinstaller couldn't uninstall \(bundleID)")
+        for arguments in attempts {
+            do {
+                let output = String(decoding: try run(installer, arguments, timeout: 300), as: UTF8.self)
+                try Self.checkUninstallOutput(output)
+                return
+            } catch let error as IOSDeviceError {
+                if case .uninstallFailed = error { throw error }
+                if error.needsTrust || error == .locked || error == .notConnected { throw error }
+                lastError = error
+            }
+        }
+        throw lastError
+    }
+
+    /// ideviceinstaller prints "Uninstall: Complete" on success and "ERROR: ..." on failure,
+    /// sometimes with a zero exit status.
+    public static func checkUninstallOutput(_ output: String) throws {
+        let lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        if let error = lines.first(where: { $0.uppercased().hasPrefix("ERROR") }) {
+            throw IOSDeviceError.uninstallFailed(error)
+        }
+    }
+
     /// `ideviceinstaller ... --xml` prints a plist array of app dictionaries.
     public static func parseAppList(_ data: Data) throws -> [IOSApp] {
         // Skip anything printed before the plist.

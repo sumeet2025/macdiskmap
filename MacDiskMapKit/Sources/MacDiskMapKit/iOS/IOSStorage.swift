@@ -215,6 +215,37 @@ public enum InstallationProxy {
         return (apps, status == "Complete")
     }
 
+    /// Uninstalls one app (and with it all its documents and data).
+    public static func uninstallRequest(bundleID: String) -> [String: Any] {
+        [
+            "Command": "Uninstall",
+            "ApplicationIdentifier": bundleID,
+            "ClientOptions": [String: Any](),
+        ]
+    }
+
+    /// One progress message during Uninstall: its percentage, and whether it's the last.
+    public static func parseProgress(_ message: [String: Any]) throws -> (percent: Int?, done: Bool) {
+        if let error = Plist.string(message["Error"]) {
+            let description = Plist.string(message["ErrorDescription"])
+            throw IOSDeviceError.uninstallFailed(description.map { "\(error): \($0)" } ?? error)
+        }
+        let percent = Plist.int(message["PercentComplete"]).map { Int($0) }
+        return (percent, Plist.string(message["Status"]) == "Complete")
+    }
+
+    /// Sends Uninstall and waits for Complete. `onProgress` gets iOS's percentage.
+    public static func uninstall(_ connection: PlistStreamConnection, bundleID: String,
+                                 onProgress: (Int) -> Void = { _ in }) throws {
+        try connection.send(uninstallRequest(bundleID: bundleID))
+        for _ in 0..<1_000 {
+            let (percent, done) = try parseProgress(connection.receive())
+            if let percent { onProgress(percent) }
+            if done { return }
+        }
+        throw IOSDeviceError.protocolError("the uninstall never finished")
+    }
+
     /// Sends Browse and collects every batch.
     public static func browse(_ connection: PlistStreamConnection) throws -> [IOSApp] {
         try connection.send(browseRequest())

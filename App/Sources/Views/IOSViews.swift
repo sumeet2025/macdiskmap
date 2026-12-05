@@ -279,7 +279,7 @@ struct IOSDeviceOverviewView: View {
             }
             .disabled(!device.isConnected)
             .padding(.top, 4)
-            Text("Read-only. MacDiskMap only reads storage figures, the app list and the Camera Roll; it can't delete, install or change anything on the \(device.kindName). Figures are iOS's own and can lag behind Settings › General › \(device.kindName) Storage.")
+            Text("MacDiskMap reads storage figures, the app list and the Camera Roll. The only change it can make on the \(device.kindName) is uninstalling apps you pick in Apps, after you confirm. Figures are iOS's own and can lag behind Settings › General › \(device.kindName) Storage.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -360,7 +360,8 @@ struct IOSTrustSteps: View {
 
 // MARK: - Apps
 
-/// Read-only list of installed apps with app and data sizes, a storage breakdown and a treemap.
+/// Installed apps with app and data sizes, a storage breakdown and a treemap. User apps can be
+/// uninstalled from here (context menu or the footer button), after a confirmation.
 struct IOSAppsView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var store: IOSDeviceStore
@@ -374,10 +375,14 @@ struct IOSAppsView: View {
     @State private var filter: Filter = .all
     @State private var sortOrder = [KeyPathComparator(\IOSApp.totalBytes, order: .reverse)]
     @State private var selection: Set<IOSApp.ID> = []
+    @State private var pendingRemoval: PendingAppRemoval?
 
     var body: some View {
         let state = store.appsState(udid)
         VStack(spacing: 0) {
+            if let removal = store.appRemovals[udid] {
+                AppRemovalStrip(progress: removal) { store.dismissRemoval(udid) }
+            }
             if let list = state.apps {
                 if state.phase != .loaded { statusStrip(state) }
                 loadedBody(list, state: state)
@@ -387,9 +392,43 @@ struct IOSAppsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { load(force: false) }
+        .sheet(item: $pendingRemoval) { pending in
+            AppRemovalConfirmSheet(pending: pending, warning: uninstallWarning(count: pending.items.count)) {
+                pendingRemoval = nil
+                selection.subtract(pending.items.map(\.id))
+                store.uninstallApps(udid, items: pending.items)
+            } onCancel: {
+                pendingRemoval = nil
+            }
+        }
     }
 
     private var device: IOSDeviceEntry? { store.device(udid) }
+
+    // MARK: Uninstall
+
+    private var canRemove: Bool {
+        (device?.isConnected ?? false) && store.appRemovals[udid]?.isRunning != true
+    }
+
+    private func uninstallWarning(count: Int) -> String {
+        let kind = device?.kindName ?? "iPhone"
+        return count == 1
+            ? "This uninstalls the app and deletes all its documents and data from the \(kind). It can't be undone."
+            : "This uninstalls the apps and deletes all their documents and data from the \(kind). It can't be undone."
+    }
+
+    /// Only user-installed apps are ever offered; built-in ones in the selection are skipped.
+    private func requestUninstall(_ ids: Set<IOSApp.ID>, from list: [IOSApp]) {
+        guard canRemove else { return }
+        let picked = list.filter { ids.contains($0.id) }
+        let user = picked.filter { $0.kind == .user }
+        guard !user.isEmpty else { return }
+        pendingRemoval = PendingAppRemoval(
+            action: .uninstall,
+            items: user.map { AppRemovalItem(id: $0.bundleID, name: $0.name, bytes: $0.totalBytes) },
+            skippedSystemApps: picked.count - user.count)
+    }
     private var deviceName: String { device?.name ?? "the iPhone" }
 
     private func load(force: Bool) {
@@ -498,10 +537,20 @@ struct IOSAppsView: View {
             } else {
                 // Same shape as ResultsSplitView: Table is inside its own view, not a direct
                 // HSplitView child, so it isn't promoted to a split-view column.
-                IOSAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder)
+                IOSAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder,
+                                    canUninstall: canRemove) { ids in
+                    requestUninstall(ids, from: shown)
+                }
                 HStack {
-                    Text("Read-only. Sizes are iOS's own figures (app bundle, and documents & data including caches), the same ones Settings shows.")
+                    Text("Sizes are iOS's own figures (app bundle, and documents & data including caches), the same ones Settings shows. Only apps you installed can be uninstalled.")
                     Spacer()
+                    let selectedUser = shown.filter { selection.contains($0.id) && $0.kind == .user }.count
+                    Button(selectedUser > 1 ? "Uninstall \(selectedUser) Apps…" : "Uninstall…") {
+                        requestUninstall(selection, from: shown)
+                    }
+                    .controlSize(.small)
+                    .disabled(selectedUser == 0 || !canRemove)
+                    .help("Uninstall the selected apps you installed, with their documents and data")
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -525,10 +574,13 @@ struct IOSAppsResultsSplit: View {
     let apps: [IOSApp]
     @Binding var selection: Set<IOSApp.ID>
     @Binding var sortOrder: [KeyPathComparator<IOSApp>]
+    var canUninstall = false
+    var onUninstall: (Set<IOSApp.ID>) -> Void = { _ in }
 
     var body: some View {
         HSplitView {
-            IOSAppsTable(apps: apps, selection: $selection, sortOrder: $sortOrder)
+            IOSAppsTable(apps: apps, selection: $selection, sortOrder: $sortOrder,
+                         canUninstall: canUninstall, onUninstall: onUninstall)
                 .frame(minWidth: 380)
             IOSAppsTreemap(apps: apps, selection: $selection)
                 .frame(minWidth: 320)
@@ -540,6 +592,8 @@ private struct IOSAppsTable: View {
     let apps: [IOSApp]
     @Binding var selection: Set<IOSApp.ID>
     @Binding var sortOrder: [KeyPathComparator<IOSApp>]
+    let canUninstall: Bool
+    let onUninstall: (Set<IOSApp.ID>) -> Void
 
     var body: some View {
         Table(apps, selection: $selection, sortOrder: $sortOrder) {
@@ -567,6 +621,13 @@ private struct IOSAppsTable: View {
                 sizeText(app.totalBytes).fontWeight(.semibold)
             }
             .width(min: 70, ideal: 90)
+        }
+        .contextMenu(forSelectionType: IOSApp.ID.self) { ids in
+            let user = apps.filter { ids.contains($0.id) && $0.kind == .user }.count
+            if !ids.isEmpty {
+                Button(user > 1 ? "Uninstall \(user) Apps…" : "Uninstall…") { onUninstall(ids) }
+                    .disabled(user == 0 || !canUninstall)
+            }
         }
     }
 

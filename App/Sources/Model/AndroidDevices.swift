@@ -67,6 +67,8 @@ final class AndroidDeviceStore: ObservableObject {
     @Published private(set) var phones: [AndroidPhone] = []
     /// The read-only Apps view for each phone (over USB debugging), by phone key. See AndroidApps.swift.
     @Published var apps: [String: PhoneAppsState] = [:]
+    /// Uninstall / Clear Data runs from the Apps view, by phone key. See AppRemoval.swift.
+    @Published var appRemovals: [String: AppRemovalProgress] = [:]
 
     /// Whether an unplugged phone should stay listed (it has scans to show). Set by AppModel.
     var keepUnpluggedPhone: @MainActor (String) -> Bool = { _ in false }

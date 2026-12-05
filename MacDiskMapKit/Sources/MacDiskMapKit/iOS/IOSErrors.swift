@@ -30,6 +30,8 @@ public enum IOSDeviceError: Error, Equatable, LocalizedError {
     case timeout
     /// A libimobiledevice command-line tool failed.
     case tool(String)
+    /// installation_proxy refused to uninstall an app.
+    case uninstallFailed(String)
 
     public var errorDescription: String? {
         switch self {
@@ -65,6 +67,8 @@ public enum IOSDeviceError: Error, Equatable, LocalizedError {
             return "The iPhone stopped responding. Unplug it, plug it back in and try again."
         case .tool(let detail):
             return detail
+        case .uninstallFailed(let detail):
+            return "The iPhone couldn't uninstall it: \(detail)"
         }
     }
 
