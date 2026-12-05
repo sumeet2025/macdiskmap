@@ -18,7 +18,7 @@ final class MountBoundaryTests: XCTestCase {
     private func device(of path: String) -> UInt64? {
         var info = stat()
         guard lstat(path, &info) == 0 else { return nil }
-        return UInt64(info.st_dev)
+        return POSIX.deviceID(info)
     }
 
     func testPolicySkipsOnlyOtherDevices() {
@@ -36,7 +36,7 @@ final class MountBoundaryTests: XCTestCase {
             let path = "/" + name
             var info = stat()
             guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return false }
-            return UInt64(info.st_dev) != rootDevice
+            return POSIX.deviceID(info) != rootDevice
         }
         guard !otherMounts.isEmpty else { throw XCTSkip("no other mounted volume directly under /") }
 
@@ -66,5 +66,15 @@ final class MountBoundaryTests: XCTestCase {
             return
         }
         throw XCTSkip("no separate filesystem found")
+    }
+}
+
+final class DeviceIDConversionTests: XCTestCase {
+    func testNegativeSigned32BitDeviceIDDoesNotTrap() {
+        let negative: Int32 = -16777200
+        XCTAssertEqual(negative.magnitudeBits, UInt64(UInt32(bitPattern: negative)))
+        XCTAssertEqual(Int32(-1).magnitudeBits, 0xFFFF_FFFF)
+        XCTAssertEqual(Int32(42).magnitudeBits, 42)
+        XCTAssertEqual(UInt64(7).magnitudeBits, 7)
     }
 }

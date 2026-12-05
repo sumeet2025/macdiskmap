@@ -318,7 +318,7 @@ extension FileNode {
         }
         let kind = POSIX.kind(of: info.st_mode)
         let node = FileNode(url: url, name: url.lastPathComponent, kind: kind,
-                            deviceID: UInt64(info.st_dev), inode: UInt64(info.st_ino))
+                            deviceID: POSIX.deviceID(info), inode: UInt64(truncatingIfNeeded: info.st_ino))
         node.modificationDate = POSIX.modificationDate(info)
         if kind != .directory {
             node.ownLogicalSize = Int64(info.st_size)

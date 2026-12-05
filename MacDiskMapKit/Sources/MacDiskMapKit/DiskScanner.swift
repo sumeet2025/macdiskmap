@@ -49,7 +49,7 @@ public struct DiskScanner: Sendable {
             throw ScanError.rootNotDirectory(rootPath)
         }
 
-        let state = ScanState(options: options, rootDevice: UInt64(rootInfo.st_dev), progressHandler: progress)
+        let state = ScanState(options: options, rootDevice: POSIX.deviceID(rootInfo), progressHandler: progress)
         if options.skipFirmlinkTwins {
             state.excludedTwins = Firmlinks.exclusions(forRoot: rootPath, twins: Firmlinks.loadTwinPaths())
         }
@@ -58,8 +58,8 @@ public struct DiskScanner: Sendable {
             url: URL(fileURLWithPath: rootPath, isDirectory: true),
             name: Self.displayName(forRootPath: rootPath),
             kind: .directory,
-            deviceID: UInt64(rootInfo.st_dev),
-            inode: UInt64(rootInfo.st_ino)
+            deviceID: POSIX.deviceID(rootInfo),
+            inode: UInt64(truncatingIfNeeded: rootInfo.st_ino)
         )
         rootNode.ownAllocatedSize = POSIX.allocatedBytes(rootInfo)
         rootNode.modificationDate = POSIX.modificationDate(rootInfo)
@@ -158,8 +158,8 @@ public struct DiskScanner: Sendable {
                 url: childURL,
                 name: name,
                 kind: kind,
-                deviceID: UInt64(info.st_dev),
-                inode: UInt64(info.st_ino)
+                deviceID: POSIX.deviceID(info),
+                inode: UInt64(truncatingIfNeeded: info.st_ino)
             )
             node.modificationDate = POSIX.modificationDate(info)
             let ownAllocated = POSIX.allocatedBytes(info)

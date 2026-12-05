@@ -33,7 +33,16 @@ enum POSIX {
 
     static func allocatedBytes(_ info: stat) -> Int64 {
         // st_blocks counts 512-byte units on both macOS and Linux.
-        Int64(info.st_blocks) * 512
+        let blocks = max(0, Int64(info.st_blocks))
+        let (bytes, overflow) = blocks.multipliedReportingOverflow(by: 512)
+        return overflow ? Int64.max : bytes
+    }
+
+    /// The item's device ID as an unsigned value. On macOS `st_dev` is a signed 32-bit number, and
+    /// some volumes (network, FUSE and system mounts) report IDs with the top bit set, which would
+    /// trap in a plain `UInt64(...)` conversion. Reading the bits keeps every ID distinct.
+    static func deviceID(_ info: stat) -> UInt64 {
+        UInt64(truncatingIfNeeded: info.st_dev.magnitudeBits)
     }
 
     static func modificationDate(_ info: stat) -> Date {
@@ -83,4 +92,17 @@ enum POSIXErrorCode: Int32, Error {
 
 extension Int32 {
     var isPermissionErrno: Bool { self == EPERM || self == EACCES }
+}
+
+
+extension BinaryInteger {
+    /// The value's bit pattern as an unsigned 64-bit number, without trapping on negatives.
+    var magnitudeBits: UInt64 {
+        if Self.isSigned && bitWidth < 64 {
+            // Sign-extension would turn -1 into 0xFFFF…; mask to the type's own width instead.
+            let mask: UInt64 = (1 << UInt64(bitWidth)) - 1
+            return UInt64(truncatingIfNeeded: self) & mask
+        }
+        return UInt64(truncatingIfNeeded: self)
+    }
 }
