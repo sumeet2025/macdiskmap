@@ -140,6 +140,7 @@ public struct DiskScanner: Sendable {
 
         for name in names {
             if state.isCancelled { throw CancellationError() }
+            if state.options.ignore.matches(name) { continue }
             let childURL = directory.url.appendingPathComponent(name)
             let childPath = childURL.path
             let (status, info) = POSIX.lstatPath(childPath)

@@ -30,6 +30,8 @@ public struct CompareOptions: Sendable, Hashable {
     /// Treat dates that differ by a whole number of hours (1...14) as the same, within `dateTolerance`.
     /// Catches a UTC date read as local time, or the other way around, which is common with phones.
     public var ignoreHourTimezoneOffsets: Bool = true
+    /// Names skipped on both sides before diffing. Enabled with the usual junk patterns by default.
+    public var ignore: IgnoreRules = .defaults
 
     public init() {}
 
@@ -88,6 +90,9 @@ public struct CompareSummary: Sendable, Hashable {
     public var differenceCount: Int {
         counts.filter { $0.key.isDifference }.values.reduce(0, +)
     }
+
+    /// Items skipped by the ignore list (an ignored folder counts once, not its contents).
+    public var ignoredCount: Int { counts[.ignored] ?? 0 }
 }
 
 public struct CompareResult: @unchecked Sendable {
@@ -225,6 +230,13 @@ public struct FolderComparer: Sendable {
             let leftSide = l.map { side(of: $0) }
             let rightSide = r.map { side(of: $0) }
 
+            if context.options.ignore.matches(name) {
+                let child = CompareNode(relativePath: relative, name: name, left: leftSide, right: rightSide, status: .ignored)
+                node.append(child: child)
+                context.noteItem(path: relative)
+                continue
+            }
+
             let status = try classify(left: leftSide, right: rightSide, context: context)
             let child = CompareNode(relativePath: relative, name: name, left: leftSide, right: rightSide, status: status)
             node.append(child: child)
@@ -297,6 +309,13 @@ public struct FolderComparer: Sendable {
             let childRightPath = rightPath.map { ($0 as NSString).appendingPathComponent(name) }
             let leftSide = leftNames.contains(name) ? childLeftPath.flatMap { side(forPath: $0) } : nil
             let rightSide = rightNames.contains(name) ? childRightPath.flatMap { side(forPath: $0) } : nil
+
+            if context.options.ignore.matches(name) {
+                let child = CompareNode(relativePath: relative, name: name, left: leftSide, right: rightSide, status: .ignored)
+                node.append(child: child)
+                context.noteItem(path: relative)
+                continue
+            }
 
             let status = try classify(left: leftSide, right: rightSide, context: context)
             let child = CompareNode(relativePath: relative, name: name, left: leftSide, right: rightSide, status: status)

@@ -20,6 +20,8 @@ public enum CompareStatus: String, Sendable, Hashable, CaseIterable {
     case folderIdentical
     /// Couldn't be read on one or both sides.
     case unreadable
+    /// Name matches the ignore list; skipped when diffing, showing or copying a folder.
+    case ignored
 
     public var title: String {
         switch self {
@@ -33,13 +35,14 @@ public enum CompareStatus: String, Sendable, Hashable, CaseIterable {
         case .folderWithDifferences: return "Folder Differs"
         case .folderIdentical: return "Identical"
         case .unreadable: return "Unreadable"
+        case .ignored: return "Ignored"
         }
     }
 
     /// True for statuses that mean the two sides are not the same.
     public var isDifference: Bool {
         switch self {
-        case .identical, .folderIdentical: return false
+        case .identical, .folderIdentical, .ignored: return false
         default: return true
         }
     }

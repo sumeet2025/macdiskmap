@@ -9,6 +9,9 @@ public struct ScanOptions: Sendable, Hashable {
     public var skipFirmlinkTwins: Bool = true
     /// Number of directories read in parallel.
     public var maxConcurrentDirectories: Int = max(2, min(8, ProcessInfo.processInfo.activeProcessorCount))
+    /// When enabled, matching names are omitted from the tree (cheap: checked against the listing).
+    /// Off by default; Compare has its own ignore list.
+    public var ignore: IgnoreRules = .disabled
 
     public init() {}
 }

@@ -141,6 +141,7 @@ public enum TransferPlanner {
         var visited = Set<String>()
         func visit(_ node: CompareNode) {
             guard visited.insert(node.id).inserted else { return }
+            guard node.status != .ignored else { return }
             guard let s = source(of: node) else { return } // only on the other side: nothing to send
             let t = target(of: node)
             let sourceEntry = entry(node, s)

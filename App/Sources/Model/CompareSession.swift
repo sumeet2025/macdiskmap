@@ -156,6 +156,7 @@ final class CompareSession: ObservableObject, Identifiable {
     @Published var rightFromCache = false
 
     @Published var filter: CompareFilter = .differences
+    @Published var showIgnored: Bool
     @Published var sort: CompareSort
     @Published var selectedIDs: Set<String> = []
     @Published var anchorID: String?
@@ -193,6 +194,20 @@ final class CompareSession: ObservableObject, Identifiable {
         self.leftName = leftName
         self.rightName = rightName
         self.sort = Self.loadSort()
+        self.showIgnored = IgnorePreferences.showIgnored
+        self.options.ignore = IgnorePreferences.load()
+    }
+
+    func setShowIgnored(_ on: Bool) {
+        guard showIgnored != on else { return }
+        showIgnored = on
+        IgnorePreferences.showIgnored = on
+        rebuildRows()
+    }
+
+    func applyIgnore(_ rules: IgnoreRules) {
+        options.ignore = rules
+        IgnorePreferences.save(rules)
     }
 
     var title: String {
@@ -237,6 +252,7 @@ final class CompareSession: ObservableObject, Identifiable {
         if filter != .all {
             var ids = Set<String>()
             func mark(_ node: CompareNode) -> Bool {
+                if !showIgnored, node.status == .ignored { return false }
                 var any = filter.includes(node.status)
                 for child in node.children where mark(child) { any = true }
                 if any { ids.insert(node.id) }
@@ -247,6 +263,7 @@ final class CompareSession: ObservableObject, Identifiable {
         }
         var flat: [CompareRow] = []
         func visit(_ node: CompareNode, depth: Int) {
+            if !showIgnored, node.status == .ignored { return }
             if let passing, !passing.contains(node.id) { return }
             let open = expanded.contains(node.id) && !node.children.isEmpty
             flat.append(CompareRow(node: node, depth: depth, isExpanded: open))

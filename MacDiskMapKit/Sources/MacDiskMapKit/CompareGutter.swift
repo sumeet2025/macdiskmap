@@ -15,6 +15,8 @@ public enum CompareGutterMarker: String, Sendable, Hashable {
     /// Size or date differs, and the right side is larger or newer; arrow points right.
     case pointsRight
     case unreadable
+    /// Hidden by the ignore list.
+    case ignored
 }
 
 /// Symbol choice and a spoken tooltip for the Compare status gutter.
@@ -67,6 +69,8 @@ public enum CompareGutter {
             )
         case .unreadable:
             return CompareGutterInfo(marker: .unreadable, tooltip: "Couldn't be read", status: node.status)
+        case .ignored:
+            return CompareGutterInfo(marker: .ignored, tooltip: "Ignored (\(node.name))", status: node.status)
         }
     }
 

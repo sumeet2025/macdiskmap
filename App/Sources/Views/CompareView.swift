@@ -331,6 +331,17 @@ private struct CompareToolbar: View {
             .frame(width: 170)
             .help("Size only ignores dates (useful for a phone and a backup whose copies got new dates). Size and date also treats dates that differ by a whole number of hours as the same, and ignores differences of up to 2 seconds. Contents compares SHA-256 of Mac files only.")
 
+            IgnoreRulesButton(session: session)
+
+            if (session.result?.summary.ignoredCount ?? 0) > 0 {
+                Toggle("Show ignored", isOn: Binding(
+                    get: { session.showIgnored },
+                    set: { session.setShowIgnored($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .help("Show ignored files greyed out. They still don't count as differences.")
+            }
+
             Toggle("Folders first", isOn: Binding(
                 get: { session.sort.foldersFirst },
                 set: { var next = session.sort; next.foldersFirst = $0; session.applySort(next) }
@@ -697,6 +708,7 @@ private struct PaneCell: View {
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .background(label.tint)
+        .opacity(node.status == .ignored ? 0.45 : 1)
     }
 }
 
@@ -783,12 +795,14 @@ private struct StatusGutterCell: View {
             }
         case .unreadable:
             Image(systemName: "lock.fill")
+        case .ignored:
+            Image(systemName: "eye.slash")
         }
     }
 
     private var color: Color {
         switch info.marker {
-        case .identical: return Color.secondary
+        case .identical, .ignored: return Color.secondary
         default: return CompareStatusStyle.color(info.status)
         }
     }
@@ -808,6 +822,16 @@ private struct CompareStatusBar: View {
                 legend("Only in right", count: summary[.onlyInRight], status: .onlyInRight)
                 legend("Changed", count: summary[.differentSize] + summary[.differentDate] + summary[.differentContent] + summary[.typeMismatch], status: .differentSize)
                 legend("Identical", count: summary[.identical], status: .identical)
+                if summary.ignoredCount > 0 {
+                    Button {
+                        session.setShowIgnored(!session.showIgnored)
+                    } label: {
+                        Text("\(summary.ignoredCount.formatted()) ignored")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(session.showIgnored ? "Hide ignored files" : "Show ignored files greyed out")
+                }
             } else if session.isRunning {
                 Text(session.stage == .scanning ? "Reading…" : "Comparing…")
             }
@@ -850,7 +874,7 @@ enum CompareStatusStyle {
         case .differentSize, .differentDate, .differentContent: return .orange
         case .typeMismatch: return .red
         case .folderWithDifferences: return .orange
-        case .unreadable: return .gray
+        case .unreadable, .ignored: return .gray
         }
     }
 
@@ -865,6 +889,7 @@ enum CompareStatusStyle {
         case .typeMismatch: return "xmark.octagon"
         case .folderWithDifferences: return "folder.badge.gearshape"
         case .unreadable: return "lock.circle"
+        case .ignored: return "eye.slash"
         }
     }
 
@@ -902,6 +927,8 @@ enum CompareStatusStyle {
             text = "Differs"
         case .unreadable:
             text = "Unreadable"
+        case .ignored:
+            text = "Ignored"
         }
 
         var tint = Color.clear

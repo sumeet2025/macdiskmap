@@ -346,7 +346,7 @@ final class AppModel: ObservableObject {
                         continuation.yield(progress)
                     }
                 } else {
-                    scanResult = try await DiskScanner().scan(root: url) { progress in
+                    scanResult = try await DiskScanner().scan(root: url, options: IgnorePreferences.scanOptions()) { progress in
                         continuation.yield(progress)
                     }
                 }
@@ -661,7 +661,7 @@ extension AppModel {
         if let cachedRoot { return (cachedRoot, nil) }
         switch endpoint {
         case .folder(let url):
-            let result = try await DiskScanner().scan(root: url) { progress in
+            let result = try await DiskScanner().scan(root: url, options: IgnorePreferences.scanOptions()) { progress in
                 update(progress)
             }
             return (result.root, result)

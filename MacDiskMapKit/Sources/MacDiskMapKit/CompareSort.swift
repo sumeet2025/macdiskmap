@@ -51,6 +51,7 @@ public struct CompareSort: Sendable, Hashable {
         case .onlyInLeft: return 0
         case .onlyInRight: return 1
         case .identical, .folderIdentical: return 3
+        case .ignored: return 4
         case .differentSize, .differentDate, .differentContent, .typeMismatch,
              .folderWithDifferences, .unreadable:
             return 2
