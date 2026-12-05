@@ -274,7 +274,8 @@ final class IOSProtocolTests: XCTestCase {
     func testReaderRethrowsWhenNoToolsInstalled() {
         let device = FakeIOSDevice()
         XCTAssertThrowsError(try IOSDeviceReader.overview(udid: device.udid, service: device.service(tls: nil), tools: nil)) {
-            XCTAssertEqual($0 as? IOSDeviceError, .tlsUnavailable)
+            XCTAssertEqual($0.iosDeviceError, .tlsUnavailable)
+            XCTAssertEqual(($0 as? IOSStepError)?.step, "lockdown StartSession")
         }
         XCTAssertEqual(try IOSDeviceReader.overview(udid: device.udid, service: device.service(), tools: nil).1, "USB")
     }

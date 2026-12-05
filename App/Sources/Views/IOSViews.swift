@@ -496,68 +496,43 @@ struct IOSAppsView: View {
         return filtered.sorted(using: sortOrder)
     }
 
-    @ViewBuilder
+    /// Shared with Android's Apps page (AppsPageLayout); see the rules there.
     private func loadedBody(_ list: [IOSApp], state: IOSAppsState) -> some View {
         let shown = rows(list)
-        // One stack, so the Table can't become a split-view column and collapse the sidebar.
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text([deviceName, device?.osVersion.map { "iOS \($0)" }].compactMap { $0 }.joined(separator: " · "))
-                            .font(.title3.weight(.semibold))
-                        Text(subtitle(list, state: state))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Picker("Show", selection: $filter) {
-                        ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                    Button {
-                        load(force: true)
-                    } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(state.phase.isWorking || !(device?.isConnected ?? false))
-                }
-                if let report = model.iosStorageReport(udid) {
-                    IOSStorageBar(report: report)
+        let selectedUser = shown.filter { selection.contains($0.id) && $0.kind == .user }.count
+        let title = [deviceName, device?.osVersion.map { "iOS \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        return AppsPageLayout {
+            AppsTitleRow(title: title, subtitle: subtitle(list, state: state),
+                         refreshDisabled: state.phase.isWorking || !(device?.isConnected ?? false)
+                            || store.appRemovals[udid]?.isRunning == true,
+                         onRefresh: { load(force: true) }) {
+                Picker("Show", selection: $filter) {
+                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
-            .padding(12)
-            .background(.bar)
-
+            if let report = model.iosStorageReport(udid) {
+                IOSStorageBar(report: report)
+            }
+        } results: {
             if list.isEmpty {
                 Text("iOS didn't report any apps.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                // Same shape as ResultsSplitView: Table is inside its own view, not a direct
-                // HSplitView child, so it isn't promoted to a split-view column.
                 IOSAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder,
                                     canUninstall: canRemove) { ids in
                     requestUninstall(ids, from: shown)
                 }
-                HStack {
-                    Text("Sizes are iOS's own figures (app bundle, and documents & data including caches), the same ones Settings shows. Only apps you installed can be uninstalled.")
-                    Spacer()
-                    let selectedUser = shown.filter { selection.contains($0.id) && $0.kind == .user }.count
-                    Button(selectedUser > 1 ? "Uninstall \(selectedUser) Apps…" : "Uninstall…") {
-                        requestUninstall(selection, from: shown)
-                    }
-                    .controlSize(.small)
-                    .disabled(selectedUser == 0 || !canRemove)
-                    .help("Uninstall the selected apps you installed, with their documents and data")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(.bar)
             }
+        } footer: {
+            Text("Sizes are iOS's own figures (app bundle, and documents & data including caches), the same ones Settings shows. Only apps you installed can be uninstalled.")
+            Spacer()
+            Button(selectedUser > 1 ? "Uninstall \(selectedUser) Apps…" : "Uninstall…") {
+                requestUninstall(selection, from: shown)
+            }
+            .controlSize(.small)
+            .disabled(selectedUser == 0 || !canRemove)
+            .help("Uninstall the selected apps you installed, with their documents and data")
         }
     }
 

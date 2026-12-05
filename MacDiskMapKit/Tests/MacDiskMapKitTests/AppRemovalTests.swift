@@ -36,7 +36,7 @@ final class AppRemovalTests: XCTestCase {
         }
         // Built-in path when the tools aren't the backend.
         try IOSDeviceReader.uninstall(udid: device.udid, bundleID: "com.throwaway", viaTools: false,
-                                      service: device.service(), tools: nil)
+                                      service: device.service(), tools: nil, retryDelay: 0)
         XCTAssertEqual(device.log.filter { $0 == "uninstall:com.throwaway" }.count, 2)
     }
 

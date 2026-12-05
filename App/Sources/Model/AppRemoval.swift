@@ -82,11 +82,14 @@ extension IOSDeviceStore {
                     progress.completed = index + 1
                     if case .failure(let error) = outcome {
                         progress.failures.append(AppRemovalFailure(id: item.id, name: item.name, message: error.localizedDescription))
-                        if let error = error as? IOSDeviceError,
-                           error == .notConnected || error == .locked || error == .connectionClosed || error.needsTrust {
+                        if let deviceError = error.iosDeviceError,
+                           deviceError == .notConnected || deviceError == .locked || deviceError == .connectionClosed || deviceError.needsTrust {
                             stop = error.localizedDescription
                         }
                     }
+                }
+                if case .success = outcome {
+                    store.removeAppsFromList(udid, bundleIDs: [item.id])
                 }
                 if let stop {
                     store.updateRemoval(udid) { $0.abortMessage = stop }
@@ -141,20 +144,24 @@ extension AndroidDeviceStore {
         Task { @MainActor [weak self] in
             for await event in stream {
                 guard let store = self else { continue }
+                var removed: Set<String> = []
                 store.updateRemoval(key) { progress in
                     switch event {
                     case .started(let index):
                         progress.current = progress.items[index].name
                     case .finished(let index, let message):
                         progress.completed = index + 1
+                        let item = progress.items[index]
                         if let message {
-                            let item = progress.items[index]
                             progress.failures.append(AppRemovalFailure(id: item.id, name: item.name, message: message))
+                        } else if progress.action == .uninstall {
+                            removed.insert(item.id)
                         }
                     case .aborted(let message):
                         progress.abortMessage = message
                     }
                 }
+                if !removed.isEmpty { store.removeAppsFromReport(key, packages: removed) }
             }
             self?.updateRemoval(key) {
                 $0.finished = true
@@ -166,6 +173,14 @@ extension AndroidDeviceStore {
 
     func dismissRemoval(_ key: String) {
         if appRemovals[key]?.finished == true { appRemovals[key] = nil }
+    }
+
+    /// Takes uninstalled apps out of the table straight away, before the reload confirms it.
+    func removeAppsFromReport(_ key: String, packages: Set<String>) {
+        guard var state = apps[key], var report = state.report else { return }
+        report.apps.removeAll { packages.contains($0.packageName) }
+        state.report = report
+        apps[key] = state
     }
 
     fileprivate func updateRemoval(_ key: String, _ change: (inout AppRemovalProgress) -> Void) {

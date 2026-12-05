@@ -247,82 +247,56 @@ struct PhoneAppsView: View {
         return filtered.sorted(using: sortOrder)
     }
 
-    @ViewBuilder
+    /// Same layout as the iPhone's Apps page (AppsPageLayout); see the rules there.
     private func loadedBody(_ report: AndroidAppsReport, state: PhoneAppsState) -> some View {
         let shown = rows(report)
-        // One stack, like the scan results: header stays below the toolbar, table fills the rest.
-        // A loose group of views lets Table promote itself to a NavigationSplitView column and
-        // collapses the sidebar.
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title(report)).font(.title3.weight(.semibold))
-                        Text(subtitle(report, state: state))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Picker("Show", selection: $filter) {
-                        ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .fixedSize()
-                    Button {
-                        load(force: true)
-                    } label: {
-                        Label("Refresh", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(state.phase.isWorking)
-                }
-                StorageBreakdownView(report: report)
-                ForEach(report.notes, id: \.self) { note in
-                    Label(note, systemImage: "info.circle")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        let selectedUser = shown.filter { selection.contains($0.id) && $0.kind == .user }.count
+        return AppsPageLayout {
+            AppsTitleRow(title: title(report), subtitle: subtitle(report, state: state),
+                         refreshDisabled: state.phase.isWorking || store.appRemovals[phoneKey]?.isRunning == true,
+                         onRefresh: { load(force: true) }) {
+                Picker("Show", selection: $filter) {
+                    ForEach(Filter.allCases) { Text($0.rawValue).tag($0) }
                 }
             }
-            .padding(12)
-            .background(.bar)
-
+            StorageBreakdownView(report: report)
+            ForEach(report.notes, id: \.self) { note in
+                Label(note, systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .help(note)
+            }
+        } results: {
             if report.apps.isEmpty {
                 VStack(spacing: 8) {
                     Text("No per-app sizes yet").font(.title3)
                     Text(report.diskStats.appListProblem ?? "Android didn't report any apps.")
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                        .lineLimit(4)
                         .frame(maxWidth: 460)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                // Same shape as ResultsSplitView: the Table lives inside its own view, not as a
-                // direct child of HSplitView. A bare Table is promoted to a NavigationSplitView
-                // column, which hides the sidebar and lets the rows run under the title bar.
                 PhoneAppsResultsSplit(apps: shown, selection: $selection, sortOrder: $sortOrder,
                                       canRemove: canRemove) { action, ids in
                     requestRemoval(action, ids: ids, from: shown)
                 }
-                HStack {
-                    Text("App sizes are Android's own figures, which it updates about once a day while the phone is charging and idle. Data doesn't include cache. Only apps you installed can be uninstalled or cleared.")
-                    Spacer()
-                    let selectedUser = shown.filter { selection.contains($0.id) && $0.kind == .user }.count
-                    Button("Clear Data…") { requestRemoval(.clearData, ids: selection, from: shown) }
-                        .controlSize(.small)
-                        .disabled(selectedUser == 0 || !canRemove)
-                        .help("Delete the data of the selected apps you installed; the apps stay installed")
-                    Button(selectedUser > 1 ? "Uninstall \(selectedUser) Apps…" : "Uninstall…") {
-                        requestRemoval(.uninstall, ids: selection, from: shown)
-                    }
-                    .controlSize(.small)
-                    .disabled(selectedUser == 0 || !canRemove)
-                    .help("Uninstall the selected apps you installed, with their data")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(.bar)
             }
+        } footer: {
+            Text("App sizes are Android's own figures, which it updates about once a day while the phone is charging and idle. Data doesn't include cache. Only apps you installed can be uninstalled or cleared.")
+            Spacer()
+            Button("Clear Data…") { requestRemoval(.clearData, ids: selection, from: shown) }
+                .controlSize(.small)
+                .disabled(selectedUser == 0 || !canRemove)
+                .help("Delete the data of the selected apps you installed; the apps stay installed")
+            Button(selectedUser > 1 ? "Uninstall \(selectedUser) Apps…" : "Uninstall…") {
+                requestRemoval(.uninstall, ids: selection, from: shown)
+            }
+            .controlSize(.small)
+            .disabled(selectedUser == 0 || !canRemove)
+            .help("Uninstall the selected apps you installed, with their data")
         }
     }
 
@@ -377,10 +351,12 @@ struct StorageBreakdownView: View {
             }
             .font(.caption)
             if let used = report.sharedStorageUsed {
+                // Never fixedSize(vertical:) here: see AppsPageLayout.
                 Text(explanation(used: used))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
+                    .help(explanation(used: used))
             }
         }
     }

@@ -32,9 +32,12 @@ struct PhoneAppsState {
     /// "USB debugging" or "adb (/opt/homebrew/bin/adb)".
     var source: String?
     var attempt = 0
+    /// A forced reload asked for while a read was running (e.g. right after an uninstall).
+    var queuedReload: PhoneStorageContext?
 }
 
-/// Strictly read-only: only `dumpsys diskstats`, `pm list packages` and `getprop` are run.
+/// Reading runs only `dumpsys diskstats`, `pm list packages` and `getprop`. Uninstall and Clear
+/// Data are in AppRemoval.swift.
 extension AndroidDeviceStore {
     func appsState(_ key: String) -> PhoneAppsState {
         apps[key] ?? PhoneAppsState()
@@ -43,7 +46,15 @@ extension AndroidDeviceStore {
     /// Reads app sizes over USB debugging. Keeps a loaded report unless `force`.
     func loadApps(_ key: String, context: PhoneStorageContext, force: Bool = false) {
         var state = appsState(key)
-        if state.phase.isWorking { return }
+        if state.phase.isWorking {
+            // That read may have started before an uninstall; read again when it ends.
+            if force {
+                state.queuedReload = context
+                apps[key] = state
+            }
+            return
+        }
+        state.queuedReload = nil
         if state.phase == .loaded && !force { return }
         guard let candidate = usbCandidate(key) else {
             if state.report == nil {
@@ -101,7 +112,10 @@ extension AndroidDeviceStore {
             default: state.phase = .failed(error.localizedDescription)
             }
         }
+        let queued = state.queuedReload
+        state.queuedReload = nil
         apps[key] = state
+        if let queued { loadApps(key, context: queued, force: true) }
     }
 
     fileprivate struct FetchedApps: Sendable {

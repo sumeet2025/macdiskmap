@@ -43,10 +43,11 @@ enum IOSDeviceState: Equatable {
         }
     }
 
+    /// The message keeps IOSStepError's "(Step: …)" so a screenshot shows where it failed.
     init(error: Error) {
-        switch error {
-        case let error as IOSDeviceError:
-            switch error {
+        switch error.iosDeviceError {
+        case let deviceError?:
+            switch deviceError {
             case .noPairRecord, .pairingPending, .invalidHostID: self = .needsTrust
             case .pairingDenied: self = .denied
             case .locked: self = .locked
@@ -98,6 +99,8 @@ struct IOSAppsState {
     var loadedAt: Date?
     var source: String?
     var attempt = 0
+    /// A forced reload was asked for while one was running; run it when that one ends.
+    var reloadQueued = false
 }
 
 /// iPhones and iPads connected over USB, found through macOS's usbmuxd. Read-only, except for uninstalling apps the user picks (AppRemoval.swift).
@@ -240,7 +243,7 @@ final class IOSDeviceStore: ObservableObject {
                 $0.state = .ready
             }
         case .failure(let error):
-            if (error as? IOSDeviceError) == .notConnected {
+            if error.iosDeviceError == .notConnected {
                 detach(udid)
                 return
             }
@@ -267,7 +270,15 @@ final class IOSDeviceStore: ObservableObject {
     /// Reads the app list (or with `force`, reads it again).
     func loadApps(_ udid: String, force: Bool = false) {
         var state = appsState(udid)
-        if state.phase.isWorking { return }
+        if state.phase.isWorking {
+            // A read that started before an uninstall may still list the removed apps.
+            if force {
+                state.reloadQueued = true
+                apps[udid] = state
+            }
+            return
+        }
+        state.reloadQueued = false
         if state.phase == .loaded && !force { return }
         guard let entry = device(udid), entry.isConnected else {
             if state.apps == nil { state.phase = .failed("Connect the iPhone with a cable to see its apps.") }
@@ -302,11 +313,22 @@ final class IOSDeviceStore: ObservableObject {
             state.source = source
         case .failure(let error):
             state.phase = .failed(error.localizedDescription)
-            if let error = error as? IOSDeviceError, error.needsTrust || error == .locked || error == .pairingDenied {
+            if let deviceError = error.iosDeviceError,
+               deviceError.needsTrust || deviceError == .locked || deviceError == .pairingDenied {
                 update(udid) { $0.state = IOSDeviceState(error: error) }
                 startPolling()
             }
         }
+        let reload = state.reloadQueued
+        state.reloadQueued = false
+        apps[udid] = state
+        if reload { loadApps(udid, force: true) }
+    }
+
+    /// Takes uninstalled apps out of the list straight away, before the reload confirms it.
+    func removeAppsFromList(_ udid: String, bundleIDs: Set<String>) {
+        guard var state = apps[udid], let list = state.apps else { return }
+        state.apps = list.filter { !bundleIDs.contains($0.bundleID) }
         apps[udid] = state
     }
 

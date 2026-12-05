@@ -95,6 +95,8 @@ final class SecureTransportStream: ByteStream {
     private let inner: ByteStream
     private var context: SSLContext?
     private var isClosed = false
+    /// What the underlying stream threw, so a timeout isn't reported as a closed connection.
+    private var ioError: Error?
 
     var readTimeout: TimeInterval? {
         get { inner.readTimeout }
@@ -123,6 +125,10 @@ final class SecureTransportStream: ByteStream {
             status = SSLHandshake(context)
         } while status == OSStatus(-9841) /* errSSLPeerAuthCompleted (errSSLServerAuthCompleted macro is not imported into Swift) */ || status == OSStatus(errSSLWouldBlock)
         guard status == noErr else {
+            if let ioError = ioError as? IOSDeviceError, ioError == .timeout || ioError == .connectionClosed {
+                // The device went quiet or hung up mid-handshake: say so rather than a bare status.
+                throw IOSDeviceError.tls("handshake failed (\(status)): \(ioError.localizedDescription)")
+            }
             throw IOSDeviceError.tls("handshake failed (\(status))")
         }
     }
@@ -136,6 +142,7 @@ final class SecureTransportStream: ByteStream {
             length.pointee = data.count
             return noErr
         } catch {
+            ioError = error
             length.pointee = 0
             return OSStatus(errSSLClosedAbort)
         }
@@ -146,6 +153,7 @@ final class SecureTransportStream: ByteStream {
             try inner.write(Data(bytes: buffer, count: length.pointee))
             return noErr
         } catch {
+            ioError = error
             length.pointee = 0
             return OSStatus(errSSLClosedAbort)
         }
@@ -161,7 +169,7 @@ final class SecureTransportStream: ByteStream {
                 SSLWrite(context, raw.baseAddress! + offset, bytes.count - offset, &processed)
             }
             offset += processed
-            if status != noErr && status != OSStatus(errSSLWouldBlock) { throw IOSDeviceError.connectionClosed }
+            if status != noErr && status != OSStatus(errSSLWouldBlock) { throw takeIOError() }
         }
     }
 
@@ -178,9 +186,15 @@ final class SecureTransportStream: ByteStream {
             }
             if processed > 0 { out.append(contentsOf: buffer[0..<processed]) }
             if status == noErr || status == OSStatus(errSSLWouldBlock) { continue }
-            if processed == 0 { throw IOSDeviceError.connectionClosed }
+            if processed == 0 { throw takeIOError() }
         }
         return out
+    }
+
+    /// The underlying stream's error (a timeout stays a timeout), else "connection closed".
+    private func takeIOError() -> Error {
+        defer { ioError = nil }
+        return ioError ?? IOSDeviceError.connectionClosed
     }
 
     func close() {

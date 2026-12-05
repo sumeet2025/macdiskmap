@@ -24,11 +24,21 @@ final class FakeIOSDevice: @unchecked Sendable {
     var deviceName = "Sumeet's iPhone"
     var files: [String: Entry] = [:]
     var apps: [[String: Any]] = []
+    /// How many disk_usage GetValue requests lockdownd answers by hanging up.
+    var diskUsageDrops = 0
 
     private let lock = NSLock()
     private(set) var log: [String] = []
     private(set) var startSessionFields: [String: Any] = [:]
     private(set) var browseOptions: [String: Any] = [:]
+
+    /// True if this request should be dropped (and counts it).
+    func takeDiskUsageDrop() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard diskUsageDrops > 0 else { return false }
+        diskUsageDrops -= 1
+        return true
+    }
 
     func record(_ entry: String) {
         lock.lock(); log.append(entry); lock.unlock()
@@ -212,6 +222,10 @@ final class FakeStream: ByteStream {
         case "GetValue":
             guard sessionStarted else {
                 try sendFramed(["Request": request, "Error": "SessionInactive"])
+                return
+            }
+            if Plist.string(message["Domain"]) == "com.apple.disk_usage", device.takeDiskUsageDrop() {
+                closed = true
                 return
             }
             let value: Any

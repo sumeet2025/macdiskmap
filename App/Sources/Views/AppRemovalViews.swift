@@ -116,11 +116,17 @@ struct AppRemovalStrip: View {
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
-            ForEach(progress.failures) { failure in
+            // lineLimit, never fixedSize(vertical:): this strip sits above the Apps page (see AppsPageLayout).
+            ForEach(progress.failures.prefix(4)) { failure in
                 Text("\(failure.name): \(failure.message)")
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
+                    .help(failure.message)
+            }
+            if progress.failures.count > 4 {
+                Text("and \(progress.failures.count - 4) more")
+                    .foregroundStyle(.secondary)
             }
         }
         .font(.callout)

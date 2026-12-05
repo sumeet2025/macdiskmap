@@ -169,7 +169,8 @@ final class AndroidAppsReportTests: XCTestCase {
         XCTAssertEqual(whatsapp.cacheBytes, 150)
         XCTAssertEqual(whatsapp.totalBytes, 1600)
         XCTAssertEqual(report.apps.first { $0.packageName == "com.miui.gallery" }?.kind, .system)
-        XCTAssertEqual(report.apps.first { $0.packageName == "org.example/odd" }?.kind, .unknown)
+        XCTAssertNil(report.apps.first { $0.packageName == "org.example/odd" },
+                     "diskstats still lists it, but pm doesn't: uninstalled since Android last measured")
         XCTAssertEqual(report.userAppCount, 1)
         XCTAssertEqual(report.systemAppCount, 2)
         XCTAssertEqual(report.apps.map(\.totalBytes), report.apps.map(\.totalBytes).sorted(by: >))
@@ -192,6 +193,21 @@ final class AndroidAppsReportTests: XCTestCase {
         XCTAssertEqual(report.categories.map(\.kind), [.media, .other])
         XCTAssertEqual(report.categories.last?.bytes, 600)
         XCTAssertFalse(report.notes.isEmpty)
+    }
+
+    func testUninstalledAppsAreDroppedOncePmHasAnswered() {
+        var stats = DiskStats()
+        stats.apps = [
+            DiskStats.AppEntry(packageName: "com.google.android.apps.youtube.music", appBytes: 500, dataBytes: 300, cacheBytes: 0),
+            DiskStats.AppEntry(packageName: "com.whatsapp", appBytes: 100, dataBytes: 50, cacheBytes: 0),
+            DiskStats.AppEntry(packageName: "com.miui.gallery", appBytes: 10, dataBytes: 5, cacheBytes: 0),
+        ]
+        let after = AndroidAppsReport.build(diskStats: stats, userPackages: ["com.whatsapp"], systemPackages: ["com.miui.gallery"],
+                                            context: PhoneStorageContext())
+        XCTAssertEqual(after.apps.map(\.packageName), ["com.whatsapp", "com.miui.gallery"])
+        // If pm didn't answer, nothing can be told apart, so everything stays.
+        let unknown = AndroidAppsReport.build(diskStats: stats, userPackages: [], systemPackages: [], context: PhoneStorageContext())
+        XCTAssertEqual(unknown.apps.count, 3)
     }
 
     func testOvercountingIsNoted() {
@@ -226,7 +242,7 @@ final class AndroidAppsLoaderTests: XCTestCase {
         let report = try AndroidAppsLoader.load(shell: shell, context: PhoneStorageContext(usedBytes: 81_843_000_000, totalBytes: 111_000_000_000))
         XCTAssertEqual(report.model, "Redmi Note 9S")
         XCTAssertEqual(report.androidVersion, "11")
-        XCTAssertEqual(report.apps.count, 4)
+        XCTAssertEqual(report.apps.count, 3, "the package pm no longer lists is left out")
         XCTAssertTrue(shell.commands.allSatisfy { $0.hasPrefix("dumpsys") || $0.hasPrefix("pm list") || $0.hasPrefix("getprop") },
                       "only read-only commands")
     }
@@ -257,7 +273,7 @@ final class AndroidAppsLoaderTests: XCTestCase {
         let device = ADBDevice(transport: adbd)
         try device.connect(signer: FakeSigner())
         let report = try AndroidAppsLoader.load(shell: device, context: PhoneStorageContext())
-        XCTAssertEqual(report.apps.count, 4)
+        XCTAssertEqual(report.apps.count, 3, "the fixture's fourth package isn't in either pm list")
         XCTAssertEqual(report.apps.first { $0.packageName == "com.whatsapp" }?.kind, .user)
         XCTAssertEqual(report.apps.first { $0.packageName == "android" }?.kind, .system)
         XCTAssertEqual(report.model, "Pixel 8")

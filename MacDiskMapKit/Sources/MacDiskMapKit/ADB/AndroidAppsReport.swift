@@ -228,7 +228,12 @@ extension AndroidAppsReport {
         let system = Set(systemPackages)
         var notes: [String] = []
 
-        let apps = diskStats.apps.map { entry -> AndroidAppUsage in
+        // diskstats comes from a cache Android refreshes about once a day, so it can still list
+        // apps that were uninstalled since. Once pm has answered (every phone has system
+        // packages), anything in neither list is gone and is left out.
+        let packagesKnown = !system.isEmpty
+        let installed = diskStats.apps.filter { !packagesKnown || user.contains($0.packageName) || system.contains($0.packageName) }
+        let apps = installed.map { entry -> AndroidAppUsage in
             let kind: AndroidAppUsage.Kind = user.contains(entry.packageName) ? .user
                 : system.contains(entry.packageName) ? .system : .unknown
             let cache = min(entry.cacheBytes, entry.dataBytes)
