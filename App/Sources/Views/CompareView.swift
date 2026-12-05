@@ -128,7 +128,7 @@ private struct CompareOutline: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            Table(session.displayRoots, children: \.outlineChildren, selection: $session.selectedIDs) {
+            Table(session.displayRoots, children: \.outlineChildren, selection: deferredBinding($session.selectedIDs)) {
                 TableColumn("Name") { node in
                     HStack(spacing: 6) {
                         Image(systemName: node.isDirectory ? "folder.fill" : "doc")

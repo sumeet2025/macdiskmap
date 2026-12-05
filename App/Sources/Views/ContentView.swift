@@ -65,8 +65,10 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            model.refreshVolumes()
-            model.android.start()
+            Task { @MainActor in
+                model.refreshVolumes()
+                model.android.start()
+            }
         }
     }
 
@@ -157,7 +159,7 @@ struct ResultsSplitView: View {
                 .frame(minWidth: 380)
             VStack(spacing: 0) {
                 if let focus = session.focus {
-                    BreadcrumbBar(focus: focus)
+                    BreadcrumbBar(session: session, focus: focus)
                     Divider()
                     TreemapView(session: session, focus: focus)
                 }

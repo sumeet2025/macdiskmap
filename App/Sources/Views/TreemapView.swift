@@ -180,5 +180,6 @@ struct BreadcrumbBar: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
         }
+        .id(session.treeRevision)
     }
 }

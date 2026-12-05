@@ -12,7 +12,7 @@ struct OutlineView: View {
     ]
 
     var body: some View {
-        Table([root], children: \.outlineChildren, selection: $session.selectedIDs, sortOrder: $sortOrder) {
+        Table([root], children: \.outlineChildren, selection: deferredBinding($session.selectedIDs), sortOrder: $sortOrder) {
             TableColumn("Name", value: \.name) { node in
                 NameCell(node: node)
             }

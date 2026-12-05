@@ -5,7 +5,7 @@ struct SidebarView: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        List(selection: $model.sidebarSelection) {
+        List(selection: deferredBinding($model.sidebarSelection)) {
             Section("Drives") {
                 ForEach(model.volumes.filter { !$0.isDiskImage }) { volume in
                     HStack {

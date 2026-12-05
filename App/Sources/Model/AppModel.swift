@@ -545,3 +545,17 @@ extension AppModel {
         runComparison(session)
     }
 }
+
+/// Binding that applies writes on the next main-actor turn so a Table or List
+/// updating its selection during a view refresh doesn't publish in that turn.
+func deferredBinding<Value: Equatable>(_ source: Binding<Value>) -> Binding<Value> {
+    Binding(
+        get: { source.wrappedValue },
+        set: { newValue in
+            guard source.wrappedValue != newValue else { return }
+            Task { @MainActor in
+                source.wrappedValue = newValue
+            }
+        }
+    )
+}
