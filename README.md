@@ -1,9 +1,72 @@
 # MacDiskMap
 
-A native macOS disk-usage app: see which drives, folders and files are using space, in a sortable folder tree and a squarified treemap.
+A native macOS disk-usage app for seeing what's using space on your Mac, and on an Android phone, iPhone or iPad you plug in over USB. Browse folders in a sortable tree and a squarified treemap, compare two folders or a phone with a backup, and uninstall apps you no longer need. It isn't sandboxed, so every feature works, and it isn't on the App Store.
 
-**Status: M0 + M1 (first usable build).** Done: drives list, parallel scan with progress and cancel, sortable outline with sizes and "% of parent", treemap synced with the selection, drill-down and breadcrumbs, Reveal in Finder, Copy Path, "Size on Disk" / "File Size" toggle, Full Disk Access banner (with a Show App in Finder button and a clickable list of unreadables), and the About window. Next: pie chart and Move to Trash (M2), comparing and copying between two folders or a phone (M3, done), export and search (M4).
+Requires macOS 14 or later (Apple Silicon and Intel).
 
+![Scanning an external drive in MacDiskMap, with a folder tree and a treemap](docs/screenshots/disk-scan-treemap.png)
+
+*A scan of an external drive: the outline shows size, % of parent, item counts and modified dates, with a treemap of the current folder.*
+
+## Features
+
+### Disk scanning
+
+- A sortable folder tree with name, size, **% of parent** (with a bar), item count and modified date.
+- A squarified treemap of the current folder, kept in sync with the tree. Click a tile to select it, double-click a folder to open it, and use the breadcrumbs or the back chevron to go up.
+- **Size on Disk** (the space actually used) or **File Size** (the content length).
+- Hard links are counted once per scan. APFS firmlinks (for example `/Users` and its copy under `/System/Volumes/Data`) aren't counted twice.
+- The scanner stops at mount boundaries, so other volumes, disk images and cloud or FUSE mounts aren't mixed into the totals. Scan those from the sidebar instead.
+- The last scan for each drive or folder is kept, so switching away and back shows it immediately, with the time it was scanned and **Rescan**.
+- A **Full Disk Access** banner when protected folders couldn't be read, with a **Show App in Finder** button and a list of unreadables.
+- **Move to Trash** with a confirmation. On a phone, delete is permanent and the confirmation says so.
+- An optional **Ignore in scans too** setting hides junk names such as `.DS_Store` from the tree (off by default).
+- Live progress and Cancel, **Reveal in Finder** and **Copy Path**. Mounted installer disk images are hidden unless you turn on **View → Show Disk Images**.
+
+### Compare
+
+- Two panes side by side, each with its own folder, drive or phone, chosen from a picker at the top.
+- Compare by size, size and date, or contents (SHA-256, Mac folders only). A phone side is compared by size and date, never by contents.
+- Sort both panes together by name, size, date or the centre status column. Status puts differences first. Folders can stay above files.
+- A single centre status column (only left, only right, different, identical) to save width. Hover for a short explanation.
+- **Copy** and **Move** in either direction, for one item or many. A confirmation lists what will happen; on the Mac, replaced files and moved originals go to the Trash. A phone has no Trash, and the confirmation says so.
+- Multi-select (click, ⌘-click, ⇧-click, ⌘A) and **Delete** on either side, with a confirmation.
+- An **Ignore** list so junk such as `.DS_Store`, `._*` AppleDouble files, `Thumbs.db` and `desktop.ini` doesn't count as a difference and isn't copied with a folder. You can add your own patterns (`*.log`), turn groups on or off, or show ignored items greyed out.
+
+![Comparing a phone with a backup folder, with the Ignore list open](docs/screenshots/compare-ignore.png)
+
+*Comparing a phone's internal storage with a backup folder. The Ignore list is open; junk files are skipped so the differences are the ones that matter.*
+
+### Android over USB
+
+- Browse, scan, copy, move and delete over **MTP**. Nothing extra to install: MacDiskMap talks to the phone itself through USB. Unlock the phone and choose **File Transfer**.
+- An **Apps** view when **USB debugging** is on: each app's size, data and cache in a table and a treemap, plus a category bar (apps, app data, cache, media, system).
+- **Uninstall** and **Clear Data** for apps you installed, for one app or several, with a confirmation. System apps stay greyed out and can't be removed.
+
+![Android Apps view with a storage category bar, a table and a treemap](docs/screenshots/android-apps.png)
+
+*The Android Apps view: used space split into categories, and each app's size, data and cache in a table and a treemap.*
+
+![Right-click Uninstall and Clear Data on one Android app](docs/screenshots/android-uninstall.png)
+
+*Right-click a user app to uninstall it or clear its data. System apps aren't offered.*
+
+![Uninstalling several Android apps at once](docs/screenshots/android-multi-uninstall.png)
+
+*Select several user apps, then **Uninstall 4 Apps…**. You'll see a confirmation with their names and sizes before anything is removed.*
+
+### iPhone and iPad over USB
+
+- Plug in the device, unlock it and tap **Trust**. Nothing extra to install.
+- A storage breakdown (apps, app data, photos, system and free space).
+- An **Apps** list with each app's size, including its documents and data, as a table or a treemap. Apps you installed can be uninstalled (this also deletes their data). Built-in apps stay protected. iOS doesn't allow clearing only an app's data while keeping the app.
+- A **Camera Roll** scan of the photos and videos in DCIM, into the same tree and treemap. Items there can't be deleted or revealed in Finder.
+
+### Privacy & safety
+
+- Everything stays on your Mac. There is no networking, analytics or accounts, and nothing is sent anywhere.
+- Copy, move, delete, uninstall and clear data all ask for confirmation first. System and built-in apps can't be removed.
+- Apart from a copy, move, delete, uninstall or clear-data you confirm, nothing is installed or changed on a phone. Files are never written to an iPhone or iPad.
 
 ## Download & install
 
@@ -71,25 +134,6 @@ swift test
 - **Android phones (MTP).** Phones don't mount as drives on a Mac; they speak MTP over USB. MacDiskMap talks MTP itself, in Swift, through Apple's `IOUSBHost` framework: no kernel extension, no libusb, nothing to install. `MacDiskMapKit/Sources/MacDiskMapKit/MTP` has the protocol (containers, datasets, sessions) and `MTPScanner`, which walks a storage folder by folder and builds the same file tree as a disk scan. Each folder is listed with `GetObjectHandles`; for folders with several items, names, sizes, types and dates come from one `GetObjectPropList` request per property, and anything missing falls back to `GetObjectInfo`. Files over 4 GB get their 64-bit size with `GetObjectPropValue`. Only one app at a time can use a phone's MTP connection. The protocol layer is written from the MTP 1.1 and PTP (ISO 15740) specs; open-source MTP clients were used as references only.
 - **Treemap.** The squarified treemap layout (Bruls, Huizing, van Wijk, 2000) lays out the children of the current folder, largest first, in a fixed palette. Click a tile to select it (it highlights in the outline too), double-click a folder tile to go into it, and use the breadcrumb bar or the back chevron to go up. Sizes at or below zero are left out.
 
-## Features in this build
-
-- Sidebar with mounted drives (used / total space and a usage bar) and folders you've chosen. Mounted read-only disk images (installer DMGs) are hidden by default; turn on **View → Show Disk Images** to list them in a separate **Disk Images** section.
-- Scan results are kept per drive or folder: switching to another sidebar item and back shows the previous result right away, with the time it was scanned and a **Rescan** button (⌘R). A scan that's still running keeps going in the background when you switch away.
-- Above the results, the **scanned total** is shown next to the **volume's used space** (and its capacity), so a mismatch is easy to spot.
-- **Compare** (⇧⌘C, toolbar, File menu, or the sidebar's Compare… button): two panes side by side, like Beyond Compare. Each pane has a header with its folder, drive or phone, its totals (items and size) and a **Choose…** menu: browse for a folder, pick a mounted drive or a sidebar folder, or pick a connected Android phone's storage. The left pane lists the left side's tree with name, size, Δ, items and modified date; the right pane lists the right side's. A narrow centre gutter holds a single status symbol for each row pair (an arrow for only-left or only-right, ≠ for a difference — pointing at the larger or newer side when it's a size or date — and a muted = when they match). Hover the symbol for a short explanation; right-click it to copy toward either side. Rows are lined up by relative path, with a blank "not here" cell where an item exists on only one side. Opening a folder, scrolling and selecting happen on both panes together. Click a column header (Name, Size, Δ size, Modified, or the centre status gutter) to sort both panes together at every folder level; the arrow shows the active column and direction, and the choice is remembered. Status puts differences first (only left, only right, different, identical). Size and Modified can sort by the larger or newer of both sides (the default), or by the left or right side alone. A Folders first option keeps directories above files. Rows are coloured and iconed by status (only here, newer/older, larger/smaller, differs, same), and a filter (All, Differences, Only in Left, Only in Right, Changed, Identical) narrows them. Swap sides, Recompare (reuses recent scans; the menu rescans both sides) and Reveal in Finder per side (greyed out for phone items). A phone side reuses its MTP scan (or scans it first) and is compared by size and modified date, never by contents; **Compare contents** (SHA-256) applies to Mac folders only.
-- **Ignore:** Compare skips junk names by default (`.DS_Store`, AppleDouble `._*`, `.Trashes`, `Thumbs.db`, `desktop.ini`, and a few other Finder and Windows files). They don't count as differences, aren't listed, and aren't copied when you copy or move a folder. The Ignore button in Compare lets you turn this off, edit the pattern list (`*.log` or `.log`, `*.tmp`, and so on), reset to defaults, or show ignored files greyed out. A count of ignored items is in the status bar. “Ignore in scans too” (off by default) also omits matching names from the main file tree on the next scan.
-- **Compare by:** Size only, Size and date, or Contents (Mac only). Size only is the default when a phone is one of the sides, because copies of phone files often get a new modified date and would otherwise all look different. Size and date treats dates within 2 seconds as the same, and also dates that differ by a whole number of hours (a common timezone / UTC-vs-local mismatch). Each row’s status says whether the difference is size or date (Newer / Older, Larger / Smaller).
-- **Copy and Move between the panes.** Select one or more rows (click, ⌘-click to add or remove, ⇧-click for a range, ⌘A for all) and use **← Move**, **← Copy**, **Copy →**, **Move →** in the toolbar or the right-click menu (shortcuts: ⌥⌘← / ⌥⌘→ copy, ⌃⌥⌘← / ⌃⌥⌘→ move). Items land at the same relative path on the other side; selecting a folder takes everything in it that the other side lacks or has different, and folders are created as needed. A sheet lists what will happen, the total size and any files that exist on both sides with different contents, each with **Replace**, **Skip** or **Keep Both** (and "For all"); nothing is written, replaced or removed until you confirm, and a conflict you don't answer is skipped. A progress card shows bytes and files with **Cancel**. Afterwards the sides are read again and the rows refresh. On the Mac, replaced files and moved originals go to the **Trash**; a move inside one volume is a rename. A move is always copy, verify the size, then remove the source, so a failed copy never costs you the original.
-- **Copying with an Android phone.** Phone → Mac and Mac → phone both work over MTP (`GetObject` streamed to disk; `SendObjectInfo` + `SendObject` streamed from disk, in 1 MiB pieces), including folders, replace and keep-both. Before a phone file is read or deleted it is looked up again and its size checked, so something changed or deleted on the phone since the scan is reported rather than touched. An upload is read back (size) and a short one is deleted. A phone has no Trash: moving from the phone, or replacing a file on it, deletes permanently, and the sheet says so. Limits: phone-to-phone between two different phones isn't supported (copy via the Mac); the phone is busy for the whole transfer; cancelling a big transfer part-way abandons the phone's connection (click Connect to reconnect) because MTP can't abort a data phase from here; after a transfer that touched a phone the phone is rescanned, which takes as long as a scan; file dates are not set on the phone (Android ignores them) and time zones are the Mac's.
-- Scan any drive or folder, with live progress (items, bytes, current path) and Cancel.
-- Sortable outline: Name, Size, % of Parent (with a bar), Items, Modified. Click a column header to sort; every level of the tree is sorted.
-- Treemap of the current folder, with selection shared with the outline.
-- Reveal in Finder and Copy Path from the toolbar or right-click menus.
-- Size on Disk / File Size toggle. Size on Disk is the default. File Size counts the full length of sparse files (such as `Docker.raw` and VM disk images) and each APFS clone, so it can add up to more than the disk holds.
-- Banner when Full Disk Access isn't granted, with a button to the Privacy settings.
-- **Android** section in the sidebar: plug in an Android phone and its storage (internal, and an SD card if there is one) appears with a usage bar. Pick it to scan it into the same outline and treemap, with progress, Cancel, cached results and Rescan. The sidebar tells you when the phone is locked (it reconnects by itself once you unlock it), not set to File Transfer, or in use by another app. Phone items can't be revealed in Finder. Compare two sides, or copy and move between a phone and the Mac, from the Compare view. Right-click the phone to disconnect it so another app can use it.
-- About MacDiskMap window (app menu) with my Nostr npub, a **Follow on Primal** QR code and a **Send a Zap** QR code, drawn with Core Image.
-
 ## Scanning an Android phone
 
 1. Quit **Android File Transfer** (and its menu-bar helper, **Android File Transfer Agent**), **OpenMTP**, and any other phone-transfer app. Only one app at a time can use the phone's connection; if one is still running, MacDiskMap says so and names it if it can.
@@ -121,9 +165,23 @@ Plug in an iPhone or iPad with a cable, unlock it and tap **Trust** when it asks
 
 Apart from uninstalling apps you confirm, nothing is installed or changed on the device. MacDiskMap talks to macOS's own device service (usbmuxd) and uses the pairing macOS created when you tapped Trust: lockdownd for the storage figures (`com.apple.disk_usage`), installation_proxy `Browse` for app sizes and `Uninstall` for removal, and AFC `ReadDirectory`/`GetFileInfo` for the Camera Roll. The protocol code is in `MacDiskMapKit/Sources/MacDiskMapKit/iOS` and is tested on Linux against a fake device. Lockdown switches an open connection to TLS part-way, which Network.framework can't do, so the TLS layer uses Secure Transport with the pairing certificate (imported into a throwaway keychain in the temporary folder, kept out of your keychain list). If that ever fails, MacDiskMap falls back to libimobiledevice's tools when they're installed (`brew install libimobiledevice ideviceinstaller`) for the overview and Apps; it never bundles them. Every read opens fresh connections and retries once after a dropped connection or timeout; if it still fails, the message ends with the step that failed (for example `Step: lockdown GetValue (com.apple.disk_usage)`), and each step is logged to Console under the subsystem `com.appfarm33.macdiskmap`, category `iOS`.
 
+## About
+
+The About window (in the app menu) has my Nostr npub, a **Follow on Primal** QR code and a **Send a Zap** QR code.
+
 ## Privacy
 
 MacDiskMap has no networking, analytics or accounts. It only reads file names and sizes on your Mac (and on an Android phone, iPhone or iPad you connect), and nothing leaves it. It only writes to or deletes anything on a phone, or on your Mac, when you confirm a Copy or Move in the Compare view. The Apps views only change a phone or iPhone when you confirm Uninstall or Clear Data for apps you installed; files are never written to an iPhone or iPad.
+
+## Roadmap
+
+Still to come:
+
+- A pie chart of the current folder
+- Quick Look
+- Export
+- Search, including a largest-files list
+- Counting APFS clones without double-counting shared blocks
 
 ## License
 
