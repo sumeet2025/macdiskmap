@@ -122,7 +122,8 @@ public final class SafetyClassifier: @unchecked Sendable {
 
     /// The verdict for an absolute path. Among matching rules a locked one wins, then the one
     /// matching deepest in the path, then the riskier one.
-    public func classify(_ path: String) -> SafetyVerdict {
+    /// `remember: false` skips the cache, for one-off sweeps over many files.
+    public func classify(_ path: String, remember: Bool = true) -> SafetyVerdict {
         let path = SafetyClassifier.clean(path)
         lock.lock()
         if let hit = cache[path] { lock.unlock(); return hit }
@@ -143,6 +144,7 @@ public final class SafetyClassifier: @unchecked Sendable {
             }
         }
         let verdict = best.map { SafetyVerdict(level: $0.rule.level, why: $0.rule.why, rule: $0.rule) } ?? .unknown
+        guard remember else { return verdict }
 
         lock.lock()
         if cache.count > 50_000 { cache.removeAll(keepingCapacity: true) }

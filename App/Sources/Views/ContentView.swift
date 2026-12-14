@@ -200,6 +200,11 @@ struct DetailView: View {
             case .finished:
                 if let session = model.currentSession, let result = session.result {
                     ScanSummaryHeader()
+                    if session.phone == nil && session.iosDeviceID == nil {
+                        Divider()
+                        ReclaimCard(session: session, root: result.root)
+                        Divider()
+                    }
                     FullDiskAccessBanner(
                         permissionDeniedCount: result.permissionDeniedCount
                     )
