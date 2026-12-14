@@ -69,10 +69,10 @@ struct ContentView: View {
                     Button {
                         model.beginBrowseDeletion()
                     } label: {
-                        Label(model.isShowingPhone ? "Delete" : "Move to Trash", systemImage: "trash")
+                        Label("Delete", systemImage: "trash")
                     }
                     .disabled(model.selectedIDs.isEmpty || model.isScanning || model.phase != .finished || model.browseDeletionRunning || model.isShowingIOS)
-                    .help(model.isShowingPhone ? "Permanently delete the selected items from the phone (⌘⌫)" : "Move the selected items to the Trash (⌘⌫)")
+                    .help(model.isShowingPhone ? "Permanently delete the selected items from the phone (⌘⌫)" : "Move the selected items to the Vault, where you can put them back (⌘⌫)")
                     .keyboardShortcut(.delete, modifiers: .command)
                 }
             }
@@ -81,6 +81,8 @@ struct ContentView: View {
             if let plan = model.pendingBrowseDeletion {
                 DeletionConfirmationSheet(plan: plan,
                                           sourceName: model.currentSession?.displayName ?? "this location",
+                                          mode: $model.deletionMode,
+                                          retention: model.vault.retention,
                                           onCancel: { model.cancelBrowseDeletion() },
                                           onConfirm: { model.confirmBrowseDeletion() })
             }
@@ -94,6 +96,7 @@ struct ContentView: View {
                 model.refreshVolumes()
                 model.android.start()
                 model.ios.start()
+                model.vault.start()
             }
         }
         .onChange(of: model.detailMode) { _, mode in
@@ -105,7 +108,7 @@ struct ContentView: View {
     /// sidebar as soon as Apps opens. Put it back; the user can hide it afterwards with the toggle.
     private func keepSidebarVisibleIfNeeded(_ mode: DetailMode) {
         switch mode {
-        case .androidApps, .iosApps:
+        case .androidApps, .iosApps, .vault:
             columnVisibility = .all
             Task { @MainActor in
                 if columnVisibility == .detailOnly {
@@ -138,10 +141,21 @@ struct DetailView: View {
                 IOSDeviceOverviewView(store: model.ios, udid: udid)
             } else if case .compare = model.detailMode, let comparison = model.currentComparison {
                 CompareView(session: comparison)
+            } else if model.detailMode == .vault {
+                VaultView(store: model.vault)
             } else {
                 browseBody
             }
         }
+        .overlay(alignment: .bottom) {
+            if let undo = model.undoDeletion {
+                UndoDeletionBanner(undo: undo)
+                    .padding(.bottom, 44)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.undoDeletion)
     }
 
     @ViewBuilder

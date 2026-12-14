@@ -201,7 +201,7 @@ struct NodeContextMenu: View {
         Button("Copy Path") { model.copyPath(node) }
         if !model.isShowingIOS {
             Divider()
-            Button(model.isShowingPhone ? "Delete from Phone…" : "Move to Trash…") {
+            Button(model.isShowingPhone ? "Delete from Phone…" : "Delete…") {
                 if !selectedIDs.isEmpty, let session = model.currentSession {
                     session.selectedIDs = selectedIDs
                 } else if let session = model.currentSession, session.selectedIDs.isEmpty {
