@@ -305,11 +305,26 @@ struct DeletionConfirmationSheet: View {
     let sourceName: String
     @Binding var mode: DeletionMode
     var retention: VaultRetention = .standard
+    /// Safety verdicts by item ID, for Mac items.
+    var verdicts: [String: SafetyVerdict] = [:]
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
     @State private var showsOptions = false
     @State private var confirmingPermanent = false
+    @State private var acknowledgedProtected = false
+
+    private var risky: [(name: String, verdict: SafetyVerdict)] {
+        plan.items.compactMap { item -> (name: String, verdict: SafetyVerdict)? in
+            guard let verdict = verdicts[item.id], verdict.level == .protected || verdict.level == .checkFirst else { return nil }
+            return (item.entry.relativePath.isEmpty ? item.entry.name : item.entry.relativePath, verdict)
+        }
+        .sorted { $0.verdict.level > $1.verdict.level }
+    }
+
+    private var needsAcknowledgement: Bool {
+        verdicts.values.contains { $0.level == .protected } && !acknowledgedProtected
+    }
 
     var body: some View {
         let phone = plan.phoneCount > 0 && plan.macCount == 0
@@ -348,6 +363,9 @@ struct DeletionConfirmationSheet: View {
                     .padding(.top, 4)
                 }
             }
+            if !risky.isEmpty {
+                DeletionSafetySummary(risky: risky, acknowledged: $acknowledgedProtected)
+            }
             DisclosureGroup("Items (\(plan.items.count.formatted()))") {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
@@ -355,6 +373,9 @@ struct DeletionConfirmationSheet: View {
                             HStack {
                                 Image(systemName: item.isDirectory ? "folder" : "doc")
                                     .foregroundStyle(.secondary)
+                                if let verdict = verdicts[item.id] {
+                                    SafetyDot(verdict: verdict, size: 7)
+                                }
                                 Text(item.entry.relativePath.isEmpty ? item.entry.name : item.entry.relativePath)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
@@ -377,9 +398,11 @@ struct DeletionConfirmationSheet: View {
                     Button("Delete Immediately…") { confirmingPermanent = true }
                         .tint(.red)
                         .keyboardShortcut(.defaultAction)
+                        .disabled(needsAcknowledgement)
                 } else {
                     Button(confirmLabel(phone: phone), action: onConfirm)
                         .keyboardShortcut(.defaultAction)
+                        .disabled(needsAcknowledgement)
                 }
             }
         }

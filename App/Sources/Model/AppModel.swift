@@ -94,6 +94,14 @@ final class AppModel: ObservableObject {
 
     var diskImageVolumes: [VolumeInfo] { volumes.filter(\.isDiskImage) }
 
+    /// Red, amber and green dots in the tree and treemap.
+    @Published var showsSafetyColours = UserDefaults.standard.object(forKey: AppModel.showsSafetyColoursKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsSafetyColours, forKey: AppModel.showsSafetyColoursKey) }
+    }
+    private static let showsSafetyColoursKey = "MacDiskMap.showsSafetyColours"
+    /// Built-in rules for what's safe to delete.
+    let safety = SafetyClassifier()
+
     private static let showDiskImagesKey = "MacDiskMap.showDiskImages"
     private static let legacyShowDiskImagesKey = "SpaceMap.showDiskImages"
     private let chosenFoldersDefaultsKey = "MacDiskMap.chosenFolders"
@@ -1476,6 +1484,15 @@ extension AppModel {
         for comparison in touchedComparisons {
             await recompareInMemory(comparison)
         }
+    }
+
+    /// Safety verdicts for the Mac items in a delete, keyed by item ID. Phone items get none.
+    func safetyVerdicts(for plan: DeletionPlan) -> [String: SafetyVerdict] {
+        var verdicts: [String: SafetyVerdict] = [:]
+        for item in plan.items where !item.isPhone {
+            verdicts[item.id] = safety.classifyForDeletion(item.entry.side.url.standardizedFileURL.path)
+        }
+        return verdicts
     }
 
     func revealAppInFinder() {

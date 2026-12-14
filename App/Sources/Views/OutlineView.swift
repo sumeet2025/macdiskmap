@@ -118,12 +118,21 @@ extension FileNode {
 
 struct NameCell: View {
     let node: FileNode
+    @Environment(\.safetyClassifier) private var safety
 
     var body: some View {
+        let verdict = safety?.classify(node.url.path)
         HStack(spacing: 6) {
             Image(systemName: symbol)
                 .foregroundStyle(node.isDirectory ? Color.accentColor : Color.secondary)
                 .frame(width: 16)
+                .overlay(alignment: .bottomTrailing) {
+                    if let verdict {
+                        SafetyDot(verdict: verdict, size: 7)
+                            .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1))
+                            .offset(x: 3, y: 2)
+                    }
+                }
             Text(node.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -148,7 +157,12 @@ struct NameCell: View {
                     .help("Hard link to a file already counted in this scan.")
             }
         }
-        .help(node.url.path)
+        .help(tooltip(verdict))
+    }
+
+    private func tooltip(_ verdict: SafetyVerdict?) -> String {
+        guard let verdict, verdict.level != .unknown else { return node.url.path }
+        return "\(node.url.path)\n\(verdict.level.title): \(verdict.why)"
     }
 
     private var symbol: String {

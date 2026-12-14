@@ -40,6 +40,7 @@ struct MacDiskMapApp: App {
             }
             CommandMenu("View") {
                 Toggle("Show Disk Images", isOn: $model.showDiskImages)
+                Toggle("Show Safety Colours", isOn: $model.showsSafetyColours)
             }
         }
 
