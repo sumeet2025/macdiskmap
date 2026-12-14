@@ -55,6 +55,11 @@ struct OutlineView: View {
         .onDeleteCommand {
             model.beginBrowseDeletion()
         }
+        .onKeyPress(.space) {
+            guard model.canQuickLook || QuickLookController.shared.isShowing else { return .ignored }
+            model.toggleQuickLook()
+            return .handled
+        }
     }
 
     /// Keeps the header arrow in sync with `model.sort` and the Size on Disk / File Size toggle.
@@ -196,6 +201,7 @@ struct NodeContextMenu: View {
             Button("Show in Treemap") { model.setFocus(node) }
         }
         if model.canRevealInFinder(node) {
+            Button("Quick Look") { model.quickLook(node, selectedIDs: selectedIDs) }
             Button("Reveal in Finder") { model.revealInFinder(node) }
         }
         Button("Copy Path") { model.copyPath(node) }
