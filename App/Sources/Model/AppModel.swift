@@ -562,7 +562,7 @@ extension AppModel {
         case .android(let key):
             guard let ref = android.ref(forSessionKey: key) else { return nil }
             return CompareEndpoint.phone(ref)
-        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera:
+        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera, .vault:
             return nil
         }
     }
