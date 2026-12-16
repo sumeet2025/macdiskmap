@@ -231,7 +231,7 @@ private struct DuplicateFileRow: View {
                 .labelsHidden()
                 .help(selected ? "This copy will be moved to the Vault" : "Pick this copy for removal")
             if let verdict {
-                SafetyDot(verdict: verdict, size: 7)
+                SafetyDot(verdict: verdict, size: 11)
             }
             Text(file.folder)
                 .lineLimit(1)
