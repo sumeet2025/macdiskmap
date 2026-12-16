@@ -128,7 +128,7 @@ struct NameCell: View {
                 .frame(width: 16)
                 .overlay(alignment: .bottomTrailing) {
                     if let verdict {
-                        SafetyDot(verdict: verdict, size: 7)
+                        SafetyDot(verdict: verdict, size: 11)
                             .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1))
                             .offset(x: 3, y: 2)
                     }

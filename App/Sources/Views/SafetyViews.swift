@@ -33,16 +33,35 @@ extension EnvironmentValues {
     }
 }
 
-/// A small coloured dot. Unknown items get no dot.
+/// The level's symbol on a small light badge with a dark rim, so it stays readable
+/// on the magenta, orange and red treemap tiles, and the shape tells the levels
+/// apart even when the colours look alike.
+struct SafetyBadge: View {
+    let level: SafetyLevel
+    var size: CGFloat = 12
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.white)
+            Image(systemName: level.symbol)
+                .font(.system(size: size * 0.66, weight: .bold))
+                .foregroundStyle(level.color)
+            Circle()
+                .strokeBorder(Color.black.opacity(0.6), lineWidth: max(1, size * 0.08))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// A small safety badge. Unknown items get no badge.
 struct SafetyDot: View {
     let verdict: SafetyVerdict
     var size: CGFloat = 8
 
     var body: some View {
         if verdict.level != .unknown {
-            Circle()
-                .fill(verdict.level.color)
-                .frame(width: size, height: size)
+            SafetyBadge(level: verdict.level, size: size)
                 .help("\(verdict.level.title): \(verdict.why)")
                 .accessibilityLabel(verdict.level.title)
         }
@@ -72,7 +91,7 @@ struct SafetyLegend: View {
         HStack(spacing: 12) {
             ForEach([SafetyLevel.protected, .checkFirst, .safe], id: \.self) { level in
                 HStack(spacing: 4) {
-                    Circle().fill(level.color).frame(width: 8, height: 8)
+                    SafetyBadge(level: level, size: 12)
                     Text(level.title)
                 }
             }

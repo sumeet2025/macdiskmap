@@ -121,12 +121,9 @@ private struct TreemapTileView: View {
                 .padding(4)
             }
             if let verdict, verdict.level != .unknown, rect.width >= 16, rect.height >= 16 {
-                Circle()
-                    .fill(verdict.level.color)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.9), lineWidth: 1.5))
-                    .frame(width: 10, height: 10)
+                SafetyDot(verdict: verdict, size: 13)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(4)
+                    .padding(2)
             }
             if isSelected {
                 Rectangle()
