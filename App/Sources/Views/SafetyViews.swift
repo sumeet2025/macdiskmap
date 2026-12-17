@@ -2,22 +2,19 @@ import SwiftUI
 import MacDiskMapKit
 
 extension SafetyLevel {
+    /// The level's colour, or the colour chosen in Settings.
     var color: Color {
-        switch self {
-        case .protected: return Color(red: 0.86, green: 0.22, blue: 0.20)
-        case .checkFirst: return Color(red: 0.95, green: 0.62, blue: 0.10)
-        case .safe: return Color(red: 0.20, green: 0.68, blue: 0.33)
-        case .unknown: return Color.secondary
-        }
+        SafetyAppearance.shared.color(for: self)
     }
 
-    var symbol: String {
-        switch self {
-        case .protected: return "hand.raised.fill"
-        case .checkFirst: return "exclamationmark.circle.fill"
-        case .safe: return "checkmark.circle.fill"
-        case .unknown: return "questionmark.circle"
-        }
+    /// The level's symbol, or the one chosen in Settings. nil means a plain dot.
+    var symbol: String? {
+        SafetyAppearance.shared.symbol(for: self)
+    }
+
+    /// A symbol for Labels, where a plain dot is shown as a filled circle.
+    var labelSymbol: String {
+        SafetyAppearance.shared.labelSymbol(for: self)
     }
 }
 
@@ -38,19 +35,31 @@ extension EnvironmentValues {
 /// apart even when the colours look alike.
 struct SafetyBadge: View {
     let level: SafetyLevel
+    /// The size at the old design scale. The badge size setting scales it.
     var size: CGFloat = 12
+    /// Upper limit in points, used on small treemap tiles so the badge doesn't cover the name.
+    var maxSize: CGFloat? = nil
+    @ObservedObject private var appearance = SafetyAppearance.shared
 
     var body: some View {
+        let scaled = appearance.scaled(size)
+        let side = maxSize.map { max(size, min(scaled, $0)) } ?? scaled
         ZStack {
             Circle()
                 .fill(Color.white)
-            Image(systemName: level.symbol)
-                .font(.system(size: size * 0.66, weight: .bold))
-                .foregroundStyle(level.color)
+            if let symbol = level.symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: side * 0.66, weight: .bold))
+                    .foregroundStyle(level.color)
+            } else {
+                Circle()
+                    .fill(level.color)
+                    .padding(side * 0.24)
+            }
             Circle()
-                .strokeBorder(Color.black.opacity(0.6), lineWidth: max(1, size * 0.08))
+                .strokeBorder(Color.black.opacity(0.6), lineWidth: max(1, side * 0.08))
         }
-        .frame(width: size, height: size)
+        .frame(width: side, height: side)
     }
 }
 
@@ -58,10 +67,11 @@ struct SafetyBadge: View {
 struct SafetyDot: View {
     let verdict: SafetyVerdict
     var size: CGFloat = 8
+    var maxSize: CGFloat? = nil
 
     var body: some View {
         if verdict.level != .unknown {
-            SafetyBadge(level: verdict.level, size: size)
+            SafetyBadge(level: verdict.level, size: size, maxSize: maxSize)
                 .help("\(verdict.level.title): \(verdict.why)")
                 .accessibilityLabel(verdict.level.title)
         }
@@ -71,9 +81,10 @@ struct SafetyDot: View {
 /// A coloured label such as "Safe to clean", for places with room to explain.
 struct SafetyChip: View {
     let level: SafetyLevel
+    @ObservedObject private var appearance = SafetyAppearance.shared
 
     var body: some View {
-        Label(level.title, systemImage: level.symbol)
+        Label(level.title, systemImage: level.labelSymbol)
             .font(.caption.weight(.semibold))
             .foregroundStyle(level == .unknown ? Color.secondary : level.color)
             .padding(.horizontal, 6)
@@ -86,6 +97,7 @@ struct SafetyChip: View {
 /// What the colours mean, shown under the treemap.
 struct SafetyLegend: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var appearance = SafetyAppearance.shared
 
     var body: some View {
         HStack(spacing: 12) {
@@ -100,6 +112,11 @@ struct SafetyLegend: View {
                 Text("No rule")
             }
             Spacer()
+            SettingsLink {
+                Text("Customise…")
+            }
+            .buttonStyle(.borderless)
+            .help("Change the safety colours, icons and badge size")
             Button("Hide") { model.showsSafetyColours = false }
                 .buttonStyle(.borderless)
                 .help("Turn safety colours back on from the View menu")
@@ -116,6 +133,7 @@ struct SafetyLegend: View {
 struct DeletionSafetySummary: View {
     let risky: [(name: String, verdict: SafetyVerdict)]
     @Binding var acknowledged: Bool
+    @ObservedObject private var appearance = SafetyAppearance.shared
 
     var body: some View {
         let protected = risky.filter { $0.verdict.level == .protected }
@@ -141,7 +159,7 @@ struct DeletionSafetySummary: View {
     private func box<Footer: View>(level: SafetyLevel, title: String, rows: [(name: String, verdict: SafetyVerdict)],
                                    @ViewBuilder footer: () -> Footer) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: level.symbol)
+            Label(title, systemImage: level.labelSymbol)
                 .fontWeight(.semibold)
                 .foregroundStyle(level.color)
             ForEach(Array(rows.prefix(4).enumerated()), id: \.offset) { _, row in
