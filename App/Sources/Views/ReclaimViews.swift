@@ -6,6 +6,7 @@ import MacDiskMapKit
 /// and the Vault. Each part opens where you can act on it.
 struct ReclaimCard: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var appearance = SafetyAppearance.shared
     @ObservedObject var session: ScanSession
     let root: FileNode
 
@@ -130,6 +131,7 @@ private struct ReclaimLine: View {
 /// How much of the scan could be reclaimed.
 private struct ReclaimRing: View {
     let fraction: Double
+    @ObservedObject private var appearance = SafetyAppearance.shared
 
     var body: some View {
         ZStack {
@@ -150,6 +152,7 @@ private struct ReclaimRing: View {
 /// The three parts side by side.
 private struct ReclaimBar: View {
     let estimate: ReclaimEstimate
+    @ObservedObject private var appearance = SafetyAppearance.shared
 
     var body: some View {
         GeometryReader { geo in
