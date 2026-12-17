@@ -19,6 +19,7 @@
 		69AF7E1FB6EF3146AE5FD60E /* AndroidApps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 164907842BDCBEF1A71A97C1 /* AndroidApps.swift */; };
 		6A6AA899DCC30D068EE48DAF /* AppRemovalViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86B778CA12F7EB4D42209D59 /* AppRemovalViews.swift */; };
 		78170502E227741718E348E8 /* MacDiskMapKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7C6F739EE5A7B30AED4FDE1F /* MacDiskMapKit */; };
+		7D7AFC504E6B11B8D533B403 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81AF950F899BC5036D6E883F /* SettingsView.swift */; };
 		7EE41715EEBACEADE34C2167 /* AppsPageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15A349B1E911B29C975DA949 /* AppsPageLayout.swift */; };
 		819CCAC9A2048FBB52897B27 /* AppRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */; };
 		8C35E07FFF5E07F9B323FBF4 /* DuplicatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E04B794459DC0AD21F112310 /* DuplicatesView.swift */; };
@@ -36,6 +37,7 @@
 		E0B0CE46874F8BB79BED6394 /* StatusViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 733238D02048D669110AB677 /* StatusViews.swift */; };
 		E10E8B84B617C0E4C42505ED /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A295B067CF700835DF66CC0 /* VaultStore.swift */; };
 		E3917E1183FC9A33D33779BE /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B87606CA8908243509AAAA71 /* CompareView.swift */; };
+		E5940EE91F59207F5EC0991B /* SafetyAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB743BEC802DA84556DD271C /* SafetyAppearance.swift */; };
 		F9AC308E21C5CEC181928621 /* ScanSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */; };
 		FE76A063EC75A0E9C59A6EA3 /* VaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7193E81A6EF68614FFF2DC90 /* VaultView.swift */; };
 /* End PBXBuildFile section */
@@ -62,9 +64,11 @@
 		74D7AA02199016A6FB95FF8B /* OutlineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineView.swift; sourceTree = "<group>"; };
 		7A1F5BA0A479089058B5C80A /* TreemapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TreemapView.swift; sourceTree = "<group>"; };
 		7A4CE35F7708C94EB01C1918 /* PhoneAppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneAppsView.swift; sourceTree = "<group>"; };
+		81AF950F899BC5036D6E883F /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		86B778CA12F7EB4D42209D59 /* AppRemovalViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRemovalViews.swift; sourceTree = "<group>"; };
 		8722DD5835B7F1D7747CFFAF /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		B87606CA8908243509AAAA71 /* CompareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareView.swift; sourceTree = "<group>"; };
+		BB743BEC802DA84556DD271C /* SafetyAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafetyAppearance.swift; sourceTree = "<group>"; };
 		CB043076F031494139FB5FE0 /* VolumeInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeInfo.swift; sourceTree = "<group>"; };
 		CEB8FF1BDBD79977B439D495 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRemoval.swift; sourceTree = "<group>"; };
@@ -150,6 +154,7 @@
 				74D7AA02199016A6FB95FF8B /* OutlineView.swift */,
 				7A4CE35F7708C94EB01C1918 /* PhoneAppsView.swift */,
 				17D8682822C2FED4D3FD86C9 /* SafetyViews.swift */,
+				81AF950F899BC5036D6E883F /* SettingsView.swift */,
 				3D99D10AA23466D629C6B4F5 /* SidebarView.swift */,
 				733238D02048D669110AB677 /* StatusViews.swift */,
 				7A1F5BA0A479089058B5C80A /* TreemapView.swift */,
@@ -185,6 +190,7 @@
 				E02448E1E55204BC2E157E2F /* DuplicatesStore.swift */,
 				E58D4E46B8310073EC3A554C /* IgnorePreferences.swift */,
 				1EA0B5CDF4D6714D2595B408 /* IOSDevices.swift */,
+				BB743BEC802DA84556DD271C /* SafetyAppearance.swift */,
 				05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */,
 				6A295B067CF700835DF66CC0 /* VaultStore.swift */,
 				CB043076F031494139FB5FE0 /* VolumeInfo.swift */,
@@ -298,8 +304,10 @@
 				3E36F4FA1DABFDCDB16EA4D0 /* OutlineView.swift in Sources */,
 				D23E5B8C1C66D913F5081A85 /* PhoneAppsView.swift in Sources */,
 				44FEC3DCF718B61276895E38 /* QRCode.swift in Sources */,
+				E5940EE91F59207F5EC0991B /* SafetyAppearance.swift in Sources */,
 				CC32C6AB407E58C43CA015E8 /* SafetyViews.swift in Sources */,
 				F9AC308E21C5CEC181928621 /* ScanSession.swift in Sources */,
+				7D7AFC504E6B11B8D533B403 /* SettingsView.swift in Sources */,
 				0241CD12A1842FAEB34B478B /* SidebarView.swift in Sources */,
 				E0B0CE46874F8BB79BED6394 /* StatusViews.swift in Sources */,
 				2228080245250B41A5808D62 /* TreemapView.swift in Sources */,

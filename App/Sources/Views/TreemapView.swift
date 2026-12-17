@@ -121,7 +121,10 @@ private struct TreemapTileView: View {
                 .padding(4)
             }
             if let verdict, verdict.level != .unknown, rect.width >= 16, rect.height >= 16 {
-                SafetyDot(verdict: verdict, size: 13)
+                // Large badges stay in the corner but shrink on small tiles, so they don't cover the name.
+                SafetyDot(verdict: verdict, size: 13,
+                          maxSize: max(13 * CGFloat(SafetyAppearance.defaultBadgeScale),
+                                       min(rect.width, rect.height) * 0.45))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .padding(2)
             }
