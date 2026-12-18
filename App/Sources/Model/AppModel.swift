@@ -1530,6 +1530,27 @@ extension AppModel {
         }
     }
 
+    /// Starts a duplicate search for the current scan without opening the Duplicates screen,
+    /// for the Duplicates filter.
+    func findDuplicatesInBackground() {
+        guard canFindDuplicates, let session = currentSession, let root = session.root else { return }
+        let key = Self.key(for: session.url)
+        let store: DuplicatesStore
+        if let existing = duplicateStores[key] {
+            store = existing
+        } else {
+            store = DuplicatesStore(sessionKey: key, rootName: session.url.path)
+            duplicateStores[key] = store
+            duplicateObservers[key] = store.objectWillChange.sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in model?.objectWillChange.send() }
+            }
+        }
+        if !store.hasResults && !store.isRunning {
+            store.start(root: root)
+        }
+    }
+
     func rescanDuplicates() {
         guard let store = currentDuplicates, let root = sessions[store.sessionKey]?.root else { return }
         store.start(root: root)

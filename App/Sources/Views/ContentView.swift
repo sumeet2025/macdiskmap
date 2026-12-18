@@ -235,6 +235,16 @@ struct ResultsSplitView: View {
     let root: FileNode
 
     var body: some View {
+        VStack(spacing: 0) {
+            if session.phone == nil && session.iosDeviceID == nil {
+                CleanupFilterBar(session: session, root: root)
+                Divider()
+            }
+            results
+        }
+    }
+
+    private var results: some View {
         HSplitView {
             OutlineView(session: session, root: root)
                 .frame(minWidth: 380)
