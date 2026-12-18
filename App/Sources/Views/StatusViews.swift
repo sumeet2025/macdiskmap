@@ -374,7 +374,7 @@ struct DeletionConfirmationSheet: View {
                                 Image(systemName: item.isDirectory ? "folder" : "doc")
                                     .foregroundStyle(.secondary)
                                 if let verdict = verdicts[item.id] {
-                                    SafetyDot(verdict: verdict, size: 11)
+                                    SafetyDot(verdict: verdict, size: 11, followsBadgeSize: false)
                                 }
                                 Text(item.entry.relativePath.isEmpty ? item.entry.name : item.entry.relativePath)
                                     .lineLimit(1)

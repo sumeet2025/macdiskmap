@@ -14,7 +14,7 @@ struct SettingsView: View {
             } header: {
                 Text("Safety Colours and Icons")
             } footer: {
-                Text("Changes show straight away in the tree, the treemap, the legend and the delete sheet.")
+                Text("Colours and icons show straight away in the tree, the treemap, the legend and the delete sheet. The badge size changes the treemap; badges in the tree and other lists keep a fixed size.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
