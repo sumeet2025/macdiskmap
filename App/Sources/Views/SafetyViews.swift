@@ -115,17 +115,23 @@ struct SafetyLegend: View {
                 }
             }
             HStack(spacing: 4) {
-                Circle().strokeBorder(Color.secondary, lineWidth: 1).frame(width: 8, height: 8)
+                // Grows with the badge size setting, like the legend badges beside it.
+                Circle().strokeBorder(Color.secondary, lineWidth: max(1, appearance.scaled(8) * 0.12))
+                    .frame(width: appearance.scaled(8), height: appearance.scaled(8))
                 Text("No rule")
             }
             Spacer()
             SettingsLink {
                 Text("Customise…")
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.bordered)
+            .controlSize(.regular)
+            .font(.callout)
             .help("Change the safety colours, icons and badge size")
             Button("Hide") { model.showsSafetyColours = false }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
+                .font(.callout)
                 .help("Turn safety colours back on from the View menu")
         }
         .font(.caption)
