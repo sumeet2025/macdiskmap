@@ -49,6 +49,7 @@ enum DetailMode: Equatable {
     case iosOverview(String) // UDID
     case iosApps(String) // UDID
     case vault
+    case duplicates(String) // scan session key
 }
 
 @MainActor
@@ -101,6 +102,9 @@ final class AppModel: ObservableObject {
     private static let showsSafetyColoursKey = "MacDiskMap.showsSafetyColours"
     /// Built-in rules for what's safe to delete.
     let safety = SafetyClassifier()
+    /// Duplicate searches, by scan session key.
+    @Published private(set) var duplicateStores: [String: DuplicatesStore] = [:]
+    private var duplicateObservers: [String: AnyCancellable] = [:]
 
     private static let showDiskImagesKey = "MacDiskMap.showDiskImages"
     private static let legacyShowDiskImagesKey = "SpaceMap.showDiskImages"
@@ -1180,7 +1184,7 @@ extension AppModel {
 
     /// Browse mode: the selected items in the current outline or treemap (multi-select).
     func beginBrowseDeletion() {
-        guard !browseDeletionRunning, pendingBrowseDeletion == nil, let session = currentSession, session.phase == .finished else { return }
+        guard detailMode == .browse, !browseDeletionRunning, pendingBrowseDeletion == nil, let session = currentSession, session.phase == .finished else { return }
         // iPhone access is read-only.
         guard session.iosDeviceID == nil else { return }
         guard let root = session.root else { return }
@@ -1222,6 +1226,10 @@ extension AppModel {
             }
             model?.finishBrowseDeletion(session, plan: plan, report: report)
             model?.offerUndo(report: report, plan: plan, mode: phone == nil ? mode : nil, batch: batch)
+            if phone == nil, let store = model?.duplicateStores[Self.key(for: rootURL)] {
+                let base = rootURL.standardizedFileURL.path
+                store.removeDeleted(Set(report.removedPaths.map { base == "/" ? "/" + $0 : base + "/" + $0 }))
+            }
         }
     }
 
@@ -1484,6 +1492,64 @@ extension AppModel {
         for comparison in touchedComparisons {
             await recompareInMemory(comparison)
         }
+    }
+
+    // MARK: Duplicates
+
+    /// The duplicate search for the current scan, if one was started.
+    var currentDuplicates: DuplicatesStore? {
+        if case .duplicates(let key) = detailMode { return duplicateStores[key] }
+        return nil
+    }
+
+    func duplicates(forSessionKey key: String) -> DuplicatesStore? { duplicateStores[key] }
+
+    var canFindDuplicates: Bool {
+        guard let session = currentSession else { return false }
+        return session.phase == .finished && session.phone == nil && session.iosDeviceID == nil && session.root != nil
+    }
+
+    /// Opens Duplicates for the current scan, starting a search the first time.
+    func showDuplicates() {
+        guard canFindDuplicates, let session = currentSession, let root = session.root,
+              let key = sidebarSelection?.sessionKey else { return }
+        let store: DuplicatesStore
+        if let existing = duplicateStores[key] {
+            store = existing
+        } else {
+            store = DuplicatesStore(sessionKey: key, rootName: session.url.path)
+            duplicateStores[key] = store
+            duplicateObservers[key] = store.objectWillChange.sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in model?.objectWillChange.send() }
+            }
+        }
+        detailMode = .duplicates(key)
+        if !store.hasResults && !store.isRunning {
+            store.start(root: root)
+        }
+    }
+
+    func rescanDuplicates() {
+        guard let store = currentDuplicates, let root = sessions[store.sessionKey]?.root else { return }
+        store.start(root: root)
+    }
+
+    func closeDuplicates() {
+        detailMode = .browse
+    }
+
+    /// Asks to move the picked copies to the Vault, through the normal delete sheet.
+    func beginDuplicateDeletion(_ paths: Set<String>) {
+        guard !browseDeletionRunning, pendingBrowseDeletion == nil,
+              let store = currentDuplicates, let session = sessions[store.sessionKey], let root = session.root else { return }
+        let nodes = paths.sorted().compactMap { root.node(withID: $0) }
+        guard !nodes.isEmpty else { return }
+        var plan = DeletionPlanner.plan(nodes: nodes, isPhone: false)
+        plan.items.removeAll { $0.entry.relativePath.isEmpty }
+        guard !plan.isEmpty else { return }
+        deletionMode = .vault
+        pendingBrowseDeletion = plan
     }
 
     /// Safety verdicts for the Mac items in a delete, keyed by item ID. Phone items get none.
