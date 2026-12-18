@@ -23,6 +23,13 @@ final class ScanSession: ObservableObject, Identifiable {
     @Published var focusID: String?
     /// Selected item in the outline / treemap.
     @Published var selectedIDs: Set<String> = []
+    /// What the Show menu shows for this scan. Only used for local Mac scans.
+    @Published var cleanupFilter: CleanupFilter = .all
+    /// The applied filter, or nil when showing everything (or while a Duplicates filter waits for a search).
+    @Published var cleanupResult: CleanupFilterResult?
+    /// True while the filter is being worked out.
+    @Published var cleanupFilterWorking = false
+
     /// Bumped whenever the tree is re-sorted so views refresh (FileNode is a class).
     @Published var treeRevision = 0
 
