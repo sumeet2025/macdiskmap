@@ -126,13 +126,6 @@ struct NameCell: View {
             Image(systemName: symbol)
                 .foregroundStyle(node.isDirectory ? Color.accentColor : Color.secondary)
                 .frame(width: 16)
-                .overlay(alignment: .bottomTrailing) {
-                    if let verdict {
-                        SafetyDot(verdict: verdict, size: 11)
-                            .overlay(Circle().strokeBorder(Color(nsColor: .textBackgroundColor), lineWidth: 1))
-                            .offset(x: 3, y: 2)
-                    }
-                }
             Text(node.name)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -156,7 +149,14 @@ struct NameCell: View {
                     .foregroundStyle(.secondary)
                     .help("Hard link to a file already counted in this scan.")
             }
+            // The safety badge sits at the far right of the Name cell, after the name and
+            // any lock, mount point or link icons, so it never covers the file or folder icon.
+            if let verdict, verdict.level != .unknown {
+                Spacer(minLength: 6)
+                SafetyDot(verdict: verdict, size: 11, followsBadgeSize: false)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .help(tooltip(verdict))
     }
 
