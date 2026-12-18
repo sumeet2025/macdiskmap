@@ -47,6 +47,7 @@ struct CompareView: View {
                     sourceName: session.deletionFromLeft ? session.leftName : session.rightName,
                     mode: $model.deletionMode,
                     retention: model.vault.retention,
+                    verdicts: model.safetyVerdicts(for: plan),
                     onCancel: { model.cancelPendingDeletion(session) },
                     onConfirm: { model.confirmDeletion(session) }
                 )

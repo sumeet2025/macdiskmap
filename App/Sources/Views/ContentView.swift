@@ -83,6 +83,7 @@ struct ContentView: View {
                                           sourceName: model.currentSession?.displayName ?? "this location",
                                           mode: $model.deletionMode,
                                           retention: model.vault.retention,
+                                          verdicts: model.safetyVerdicts(for: plan),
                                           onCancel: { model.cancelBrowseDeletion() },
                                           onConfirm: { model.confirmBrowseDeletion() })
             }
@@ -227,9 +228,19 @@ struct ResultsSplitView: View {
                     BreadcrumbBar(session: session, focus: focus)
                     Divider()
                     TreemapView(session: session, focus: focus)
+                    if showsSafety {
+                        Divider()
+                        SafetyLegend()
+                    }
                 }
             }
             .frame(minWidth: 320)
         }
+        .environment(\.safetyClassifier, showsSafety ? model.safety : nil)
+    }
+
+    /// Safety rules describe Mac paths, so phones get no colours.
+    private var showsSafety: Bool {
+        model.showsSafetyColours && session.phone == nil && session.iosDeviceID == nil
     }
 }
