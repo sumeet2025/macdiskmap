@@ -39,10 +39,15 @@ struct SafetyBadge: View {
     var size: CGFloat = 12
     /// Upper limit in points, used on small treemap tiles so the badge doesn't cover the name.
     var maxSize: CGFloat? = nil
+    /// False in row lists such as the tree, which keep the badge at its default size
+    /// so a large badge size doesn't make the rows taller or crowd the names.
+    var followsBadgeSize: Bool = true
     @ObservedObject private var appearance = SafetyAppearance.shared
 
     var body: some View {
-        let scaled = appearance.scaled(size)
+        let scaled = followsBadgeSize
+            ? appearance.scaled(size)
+            : size * CGFloat(SafetyAppearance.defaultBadgeScale)
         let side = maxSize.map { max(size, min(scaled, $0)) } ?? scaled
         ZStack {
             Circle()
@@ -68,10 +73,12 @@ struct SafetyDot: View {
     let verdict: SafetyVerdict
     var size: CGFloat = 8
     var maxSize: CGFloat? = nil
+    /// False to keep the default size whatever the badge size setting is.
+    var followsBadgeSize: Bool = true
 
     var body: some View {
         if verdict.level != .unknown {
-            SafetyBadge(level: verdict.level, size: size, maxSize: maxSize)
+            SafetyBadge(level: verdict.level, size: size, maxSize: maxSize, followsBadgeSize: followsBadgeSize)
                 .help("\(verdict.level.title): \(verdict.why)")
                 .accessibilityLabel(verdict.level.title)
         }
