@@ -101,15 +101,7 @@ private struct TreemapTileView: View {
             if isHovered && !isSelected {
                 Rectangle().fill(Color.white.opacity(0.15))
             }
-            if let verdict, verdict.level != .unknown, rect.width >= 16, rect.height >= 16 {
-                // Centred in the tile, both ways. Large badges shrink on small tiles so they fit.
-                SafetyDot(verdict: verdict, size: 13,
-                          maxSize: max(13 * CGFloat(SafetyAppearance.defaultBadgeScale),
-                                       min(rect.width, rect.height) * 0.45))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            }
             if showsLabel {
-                // Drawn above the badge so the name and size stay readable if a centred badge reaches them.
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 3) {
                         if tile.node.isDirectory {
@@ -127,6 +119,14 @@ private struct TreemapTileView: View {
                 }
                 .foregroundStyle(MacDiskMapPalette.labelColor(for: index))
                 .padding(4)
+            }
+            if let verdict, verdict.level != .unknown, rect.width >= 16, rect.height >= 16 {
+                // Large badges stay in the corner but shrink on small tiles, so they don't cover the name.
+                SafetyDot(verdict: verdict, size: 13,
+                          maxSize: max(13 * CGFloat(SafetyAppearance.defaultBadgeScale),
+                                       min(rect.width, rect.height) * 0.45))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(2)
             }
             if isSelected {
                 Rectangle()
