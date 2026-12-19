@@ -65,7 +65,7 @@ final class DuplicateFinderTests: XCTestCase {
         try write("b/hello.txt", small)
         try write("a/unique.txt", Data("unique".utf8))
 
-        let report = DuplicateFinder().find(in: try await scan())
+        let report = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: try await scan())
         XCTAssertEqual(report.groups.count, 2)
         XCTAssertEqual(report.groups[0].files.count, 3)
         XCTAssertEqual(report.groups[0].wastedBytes, 600_000)
@@ -81,7 +81,7 @@ final class DuplicateFinderTests: XCTestCase {
         two[200_000] ^= 0xFF // differs only in the middle
         try write("one.bin", one)
         try write("two.bin", two)
-        let report = DuplicateFinder().find(in: try await scan())
+        let report = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: try await scan())
         XCTAssertTrue(report.groups.isEmpty)
         XCTAssertEqual(report.filesChecked, 2)
     }
@@ -94,7 +94,7 @@ final class DuplicateFinderTests: XCTestCase {
         try write("a.bin", a)
         try write("b.bin", b)
         try write("c.bin", a)
-        let report = DuplicateFinder(edgeBytes: edge).find(in: try await scan())
+        let report = DuplicateFinder(minimumSize: 1, edgeBytes: edge, exclusions: .none).find(in: try await scan())
         XCTAssertEqual(report.groups.count, 1)
         XCTAssertEqual(report.groups[0].files.map(\.name), ["a.bin", "c.bin"])
     }
@@ -105,7 +105,7 @@ final class DuplicateFinderTests: XCTestCase {
         let original = try write("photo.jpg", bytes(5000, seed: 2))
         try FileManager.default.createSymbolicLink(at: base.appendingPathComponent("link.jpg"), withDestinationURL: original)
         try FileManager.default.linkItem(at: original, to: base.appendingPathComponent("hardlink.jpg"))
-        let report = DuplicateFinder().find(in: try await scan())
+        let report = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: try await scan())
         XCTAssertTrue(report.groups.isEmpty, "\(report.groups)")
     }
 
@@ -117,8 +117,8 @@ final class DuplicateFinderTests: XCTestCase {
         try write("x/notes.txt", doc)
         try write("y/notes.txt", doc)
         let root = try await scan()
-        XCTAssertEqual(DuplicateFinder().find(in: root).groups.count, 2)
-        let media = DuplicateFinder(filter: .photosAndVideos).find(in: root)
+        XCTAssertEqual(DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: root).groups.count, 2)
+        let media = DuplicateFinder(filter: .photosAndVideos, minimumSize: 1, exclusions: .none).find(in: root)
         XCTAssertEqual(media.groups.count, 1)
         XCTAssertTrue(media.groups[0].isPhotoOrVideo)
     }
@@ -127,8 +127,8 @@ final class DuplicateFinderTests: XCTestCase {
         try write("a", Data("same".utf8))
         try write("b", Data("same".utf8))
         let root = try await scan()
-        XCTAssertEqual(DuplicateFinder(minimumSize: 5).find(in: root).groups.count, 0)
-        XCTAssertEqual(DuplicateFinder(minimumSize: 4).find(in: root).groups.count, 1)
+        XCTAssertEqual(DuplicateFinder(minimumSize: 5, exclusions: .none).find(in: root).groups.count, 0)
+        XCTAssertEqual(DuplicateFinder(minimumSize: 4, exclusions: .none).find(in: root).groups.count, 1)
     }
 
     func testCancelStopsEarly() async throws {
@@ -136,7 +136,7 @@ final class DuplicateFinderTests: XCTestCase {
         for i in 0..<10 { try write("f\(i).bin", data) }
         let root = try await scan()
         var calls = 0
-        let report = DuplicateFinder().find(in: root, isCancelled: { calls += 1; return calls > 5 })
+        let report = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: root, isCancelled: { calls += 1; return calls > 5 })
         XCTAssertTrue(report.cancelled)
         XCTAssertTrue(report.groups.isEmpty)
     }
@@ -146,7 +146,7 @@ final class DuplicateFinderTests: XCTestCase {
         try write("a.bin", data)
         try write("b.bin", data)
         var last: DuplicateProgress?
-        _ = DuplicateFinder().find(in: try await scan(), progress: { last = $0 })
+        _ = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: try await scan(), progress: { last = $0 })
         XCTAssertEqual(last?.phase, .fullHash)
         XCTAssertEqual(last?.fraction, 1)
     }
