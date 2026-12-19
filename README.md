@@ -1,6 +1,6 @@
 # MacDiskMap
 
-A native macOS disk-usage app for seeing what's using space on your Mac, and on an Android phone, iPhone or iPad you plug in over USB. Browse folders in a sortable tree and a squarified treemap, compare two folders or a phone with a backup, and uninstall apps you no longer need. It isn't sandboxed, so every feature works, and it isn't on the App Store.
+A native macOS disk-usage and safe-cleanup app for seeing what's using space on your Mac, and on an Android phone, iPhone or iPad you plug in over USB. Browse folders in a sortable tree and a squarified treemap, spot safe-to-clean items and duplicates, undo deletes from a built-in Vault, compare two folders or a phone with a backup, and uninstall apps you no longer need. It isn't sandboxed, so every feature works, and it isn't on the App Store.
 
 Requires macOS 14 or later (Apple Silicon and Intel).
 
@@ -21,7 +21,22 @@ Requires macOS 14 or later (Apple Silicon and Intel).
 - A **Full Disk Access** banner when protected folders couldn't be read, with a **Show App in Finder** button and a list of unreadables.
 - **Move to Trash** with a confirmation. On a phone, delete is permanent and the confirmation says so.
 - An optional **Ignore in scans too** setting hides junk names such as `.DS_Store` from the tree (off by default).
-- Live progress and Cancel, **Reveal in Finder** and **Copy Path**. Mounted installer disk images are hidden unless you turn on **View → Show Disk Images**.
+- Live progress with an elapsed timer and Cancel, **Reveal in Finder** and **Copy Path**. Mounted installer disk images are hidden unless you turn on **View → Show Disk Images**.
+
+### Safe cleanup
+
+- **Reclaimable space bar:** A clickable segmented bar above the tree shows how much space you can reclaim across **Safe to clean**, **Duplicates**, and **In the Vault**, with each drive's result remembered when you switch views.
+- **Safety colours & badges:** Items are flagged as **Safe to clean** (caches, logs, developer leftovers), **Check first** (old downloads, installers), or **Protected** (system and critical files). Colours, icons, and treemap badge size can be customised in Settings.
+- **Cleanup filter (`Show:` menu):** Filter the tree and treemap from the toolbar to show **All**, **Safe to clean**, **Check first**, **Duplicates**, **Large files**, or individual categories (Caches, Developer leftovers, Logs and crash reports, Installers, Downloads, Trash, Old iPhone/iPad backups, Old files).
+- **Vault (Undo Delete):** On a Mac, deleted items can be moved into a reversible **Vault** so you can restore anything to its original path or empty the Vault when you're ready.
+- **Quick Look preview:** Preview files and photos with Quick Look before deleting them.
+
+### Duplicate Finder
+
+- Finds exact duplicate files and photos with parallel hashing, a live elapsed timer, and an ETA. Open it from the toolbar, the reclaim bar, or the bottom-left sidebar.
+- **Scope & exclusions:** Search a chosen folder (defaulting to your Home folder on the startup disk), skip system/protected folders, app bundles, and developer caches by default, and filter by minimum file size.
+- **File-type pills & partial removal:** Filter results by **Pictures**, **Videos**, **Audio**, **Documents**, **Archives**, or **Other**, and clean a few groups at a time with **Select extras** on any group.
+- **Side-by-side preview:** A resizable, hideable Quick Look preview pane (docked at the bottom or top) shows copies side by side with full paths, sizes, modified dates, and safety badges before moving extras to the Vault.
 
 ### Compare
 
@@ -178,7 +193,6 @@ MacDiskMap has no networking, analytics or accounts. It only reads file names an
 Still to come:
 
 - A pie chart of the current folder
-- Quick Look
 - Export
 - Search, including a largest-files list
 - Counting APFS clones without double-counting shared blocks
