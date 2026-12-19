@@ -25,6 +25,10 @@ final class DuplicatesStore: ObservableObject {
     @Published var notice: String?
 
     private var cancel: TransferCancel?
+    /// When the current (or last) search started.
+    @Published private(set) var startedAt: Date?
+    /// When the search stopped, finished or was cancelled; nil while it runs.
+    @Published private(set) var endedAt: Date?
 
     init(sessionKey: String, rootName: String) {
         self.sessionKey = sessionKey
@@ -34,6 +38,28 @@ final class DuplicatesStore: ObservableObject {
     var isRunning: Bool {
         if case .running = phase { return true }
         return false
+    }
+
+    /// The latest progress of a running search.
+    var progress: DuplicateProgress? {
+        if case .running(let progress) = phase { return progress }
+        return nil
+    }
+
+    /// Seconds the search has been running, frozen once it stops.
+    func elapsed(at now: Date = Date()) -> TimeInterval {
+        guard let startedAt else { return 0 }
+        return max(0, (endedAt ?? now).timeIntervalSince(startedAt))
+    }
+
+    /// "Searching for duplicates…" with the elapsed time and, once it can be estimated,
+    /// the time left in the current step. For places that show the search in the background.
+    func runningStatus(at now: Date = Date()) -> String {
+        var text = "Searching for duplicates… \(DuplicateTiming.elapsedString(elapsed(at: now)))"
+        if let left = progress?.estimatedSecondsLeft(at: now) {
+            text += " · \(DuplicateTiming.remainingString(left))"
+        }
+        return text
     }
 
     var hasResults: Bool {
@@ -58,6 +84,8 @@ final class DuplicatesStore: ObservableObject {
         let flag = TransferCancel()
         cancel = flag
         phase = .running(nil)
+        startedAt = Date()
+        endedAt = nil
         selected = []
         notice = nil
         Task { @MainActor [weak self] in
@@ -75,6 +103,7 @@ final class DuplicatesStore: ObservableObject {
             }.value
             guard let self, self.cancel === flag else { return }
             self.cancel = nil
+            self.endedAt = Date()
             if result.cancelled {
                 self.phase = .idle
             } else {
@@ -87,6 +116,7 @@ final class DuplicatesStore: ObservableObject {
     func stop() {
         cancel?.set()
         cancel = nil
+        if isRunning { endedAt = Date() }
         phase = report.groups.isEmpty ? .idle : .finished
     }
 
