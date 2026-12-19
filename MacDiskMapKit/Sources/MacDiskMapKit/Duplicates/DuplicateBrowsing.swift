@@ -149,6 +149,12 @@ public enum DuplicateStats {
             }
     }
 
+    /// Groups of one kind of file, or all groups when `category` is nil.
+    public static func filter(_ groups: [DuplicateGroup], category: DuplicateFileCategory?) -> [DuplicateGroup] {
+        guard let category else { return groups }
+        return groups.filter { DuplicateFileCategory.of($0) == category }
+    }
+
     /// Groups whose copies are at least `minimumSize` bytes.
     public static func filter(_ groups: [DuplicateGroup], minimumSize: Int64) -> [DuplicateGroup] {
         groups.filter { $0.size >= minimumSize }
