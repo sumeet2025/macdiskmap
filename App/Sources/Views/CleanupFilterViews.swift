@@ -11,26 +11,47 @@ struct CleanupFilterMenu: View {
     private static let categoryChoices: [CleanupCategory] = CleanupCategory.allCases.filter { $0 != .duplicates && $0 != .largeFiles }
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text("Show:")
-                .foregroundStyle(.secondary)
-            Picker("Show", selection: deferredBinding($session.cleanupFilter)) {
-                ForEach(Self.mainChoices, id: \.self) { choice in
-                    Text(choice.title).tag(choice)
-                }
-                Divider()
-                Section("Categories") {
-                    ForEach(Self.categoryChoices) { category in
-                        Text(category.title).tag(CleanupFilter.category(category))
-                    }
+        // A pull-down Menu opens below the toolbar pill. A pop-up Picker would line the
+        // checked item up on top of the pill, so the list started above it.
+        Menu {
+            ForEach(Self.mainChoices, id: \.self) { choice in
+                choiceButton(choice, title: choice.title)
+            }
+            Divider()
+            Section("Categories") {
+                ForEach(Self.categoryChoices) { category in
+                    choiceButton(.category(category), title: category.title)
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
+        } label: {
+            HStack(spacing: 4) {
+                Text("Show:")
+                    .foregroundStyle(.secondary)
+                Text(session.cleanupFilter.title)
+            }
+            .padding(.horizontal, 6)
         }
-        .padding(.leading, 10)
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .fixedSize()
         .help("Show only certain items in the tree and treemap. Nothing is changed or deleted.")
+    }
+
+    /// One filter choice, with a checkmark beside the one currently shown.
+    private func choiceButton(_ choice: CleanupFilter, title: String) -> some View {
+        Button {
+            guard session.cleanupFilter != choice else { return }
+            // Apply after the menu has closed, as the picker did.
+            Task { @MainActor in
+                session.cleanupFilter = choice
+            }
+        } label: {
+            if session.cleanupFilter == choice {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
     }
 }
 
