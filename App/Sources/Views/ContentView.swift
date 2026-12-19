@@ -236,8 +236,8 @@ struct ResultsSplitView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if session.phone == nil && session.iosDeviceID == nil {
-                CleanupFilterBar(session: session, root: root)
+            if session.phone == nil && session.iosDeviceID == nil && session.cleanupFilter.isActive {
+                CleanupFilterBar(session: session)
                 Divider()
             }
             results

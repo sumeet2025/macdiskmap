@@ -284,6 +284,10 @@ struct ScanSummaryHeader: View {
                 Label("Rescan", systemImage: "arrow.clockwise")
             }
             .disabled(model.isScanning || model.scanRoot == nil)
+            if let session = model.currentSession, let result = session.result,
+               session.phone == nil, session.iosDeviceID == nil {
+                CleanupFilterMenu(session: session, root: result.root)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

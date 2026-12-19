@@ -266,7 +266,7 @@ public enum CleanupFilterEngine {
             // Nothing inside locked protected areas such as /System is offered for cleanup.
             if node.parent != nil {
                 let verdict = classifier.classify(node.url.path, remember: node.isDirectory)
-                if verdict.level == .protected && verdict.rule?.locked == true { return nil }
+                if verdict.level == .protected && verdict.rule?.locked == true && verdict.rule?.scope == .tree { return nil }
             }
             if matches(node) {
                 let size = node.size(mode)

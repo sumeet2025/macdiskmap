@@ -187,3 +187,21 @@ final class CleanupFilterTests: XCTestCase {
                                                isCancelled: { true }))
     }
 }
+
+
+extension CleanupFilterTests {
+    func testScanningStartupDiskStillFilters() throws {
+        let root = ReclaimEstimatorTests.startupDiskTree()
+        let result = try XCTUnwrap(CleanupFilterEngine.apply(.safeToClean, to: root, classifier: SafetyClassifier(homeDirectory: "/Users/me"),
+                                                            mode: .logical))
+        // "/" itself is protected, but caches under /Users are still found; nothing under /System is offered.
+        XCTAssertEqual(result.matches.map(\.path), ["/Users/me/Library/Caches"])
+        XCTAssertEqual(result.totalBytes, 3000)
+        XCTAssertTrue(result.visibleIDs.contains("/Users"))
+        XCTAssertFalse(result.visibleIDs.contains("/System"))
+
+        let caches = try XCTUnwrap(CleanupFilterEngine.apply(.category(.caches), to: root, classifier: SafetyClassifier(homeDirectory: "/Users/me"),
+                                                            mode: .logical))
+        XCTAssertEqual(caches.matches.map(\.path), ["/Users/me/Library/Caches"])
+    }
+}

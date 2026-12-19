@@ -1,9 +1,10 @@
 import SwiftUI
 import MacDiskMapKit
 
-/// The Show menu above the tree: show everything, or only safe-to-clean items, check-first items,
-/// duplicates, large files, or one cleanup category. Also says how much the shown items add up to.
-struct CleanupFilterBar: View {
+/// The Show menu in the summary header, right after Rescan: show everything, or only
+/// safe-to-clean items, check-first items, duplicates, large files, or one cleanup category.
+/// It also keeps the filter result up to date, even while Show is All.
+struct CleanupFilterMenu: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject var session: ScanSession
     let root: FileNode
@@ -12,33 +13,20 @@ struct CleanupFilterBar: View {
     private static let categoryChoices: [CleanupCategory] = CleanupCategory.allCases.filter { $0 != .duplicates && $0 != .largeFiles }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Picker("Show:", selection: deferredBinding($session.cleanupFilter)) {
-                ForEach(Self.mainChoices, id: \.self) { choice in
-                    Text(choice.title).tag(choice)
-                }
-                Divider()
-                Section("Categories") {
-                    ForEach(Self.categoryChoices) { category in
-                        Text(category.title).tag(CleanupFilter.category(category))
-                    }
-                }
+        Picker("Show:", selection: deferredBinding($session.cleanupFilter)) {
+            ForEach(Self.mainChoices, id: \.self) { choice in
+                Text(choice.title).tag(choice)
             }
-            .pickerStyle(.menu)
-            .fixedSize()
-            .help("Show only certain items in the tree and treemap. Nothing is changed or deleted.")
-
-            summary
-            Spacer(minLength: 0)
-            if session.cleanupFilter.isActive {
-                Button("Show All") { session.cleanupFilter = .all }
-                    .help("Show every item again")
+            Divider()
+            Section("Categories") {
+                ForEach(Self.categoryChoices) { category in
+                    Text(category.title).tag(CleanupFilter.category(category))
+                }
             }
         }
-        .font(.callout)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(Color(nsColor: .controlBackgroundColor))
+        .pickerStyle(.menu)
+        .fixedSize()
+        .help("Show only certain items in the tree and treemap. Nothing is changed or deleted.")
         .task(id: taskID) { await recompute() }
     }
 
@@ -50,62 +38,6 @@ struct CleanupFilterBar: View {
         let store = duplicateStore
         let duplicates = store.map { "\($0.hasResults)-\($0.report.duplicateFileCount)-\($0.report.wastedBytes)" } ?? "none"
         return "\(session.url.path)|\(session.treeRevision)|\(model.sizeMode.rawValue)|\(session.cleanupFilter)|\(duplicates)"
-    }
-
-    @ViewBuilder
-    private var summary: some View {
-        let filter = session.cleanupFilter
-        if filter == .category(.duplicates), duplicateStore?.hasResults != true {
-            if duplicateStore?.isRunning == true {
-                ProgressView().controlSize(.small)
-                Text("Searching for duplicates…").foregroundStyle(.secondary)
-            } else {
-                Text("Duplicates haven't been searched for in this scan yet.").foregroundStyle(.secondary)
-                Button("Find Duplicates") { model.findDuplicatesInBackground() }
-                    .help("Search this scan for files with identical contents")
-            }
-        } else if filter.isActive {
-            if session.cleanupFilterWorking || session.cleanupResult == nil {
-                ProgressView().controlSize(.small)
-                Text("Filtering…").foregroundStyle(.secondary)
-            } else if let result = session.cleanupResult {
-                Text(summaryText(result))
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-                    .help(explanation(filter))
-            }
-        }
-    }
-
-    private func summaryText(_ result: CleanupFilterResult) -> String {
-        let size = SizeFormatter.string(result.totalBytes)
-        let count = result.matchCount.formatted()
-        let items = result.matchCount == 1 ? "item" : "items"
-        switch result.filter {
-        case .safeToClean:
-            return "Safe to clean: \(count) \(items) · \(size)"
-        case .checkFirst:
-            return "Check first: \(count) \(items) · \(size)"
-        case .category(.duplicates):
-            return "Duplicates: \(count) \(items) · \(size), counting every copy"
-        default:
-            return "\(result.filter.title): \(count) \(items) · \(size)"
-        }
-    }
-
-    private func explanation(_ filter: CleanupFilter) -> String {
-        switch filter {
-        case .category(.largeFiles):
-            return "Files of at least 100 MB. Folders that hold them stay visible so you can reach them."
-        case .category(.oldFiles):
-            return "Files not changed in over a year. Folders that hold them stay visible so you can reach them."
-        case .category(.downloads):
-            return "Files in Downloads that are at least 100 MB or haven't changed in over a year."
-        case .category(.duplicates):
-            return "Every copy the duplicate finder found, including the one you'd keep."
-        default:
-            return "Folders that hold matching items stay visible so you can reach them. Items inside a match are shown too."
-        }
     }
 
     private func recompute() async {
@@ -155,6 +87,84 @@ struct CleanupFilterBar: View {
             return result.isVisible(node)
         }
         if kept != session.selectedIDs { session.selectedIDs = kept }
+    }
+}
+
+/// A slim strip above the tree, shown only while a filter other than All is on. It says how many
+/// items match and how much they add up to, and offers Show All.
+struct CleanupFilterBar: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var session: ScanSession
+
+    var body: some View {
+        HStack(spacing: 10) {
+            summary
+            Spacer(minLength: 0)
+            Button("Show All") { session.cleanupFilter = .all }
+                .help("Show every item again")
+        }
+        .font(.callout)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(Color(nsColor: .controlBackgroundColor))
+    }
+
+    private var duplicateStore: DuplicatesStore? {
+        model.duplicates(forSessionKey: AppModel.key(for: session.url))
+    }
+
+    @ViewBuilder
+    private var summary: some View {
+        let filter = session.cleanupFilter
+        if filter == .category(.duplicates), duplicateStore?.hasResults != true {
+            if duplicateStore?.isRunning == true {
+                ProgressView().controlSize(.small)
+                Text("Searching for duplicates…").foregroundStyle(.secondary)
+            } else {
+                Text("Duplicates haven't been searched for in this scan yet.").foregroundStyle(.secondary)
+                Button("Find Duplicates") { model.findDuplicatesInBackground() }
+                    .help("Search this scan for files with identical contents")
+            }
+        } else if session.cleanupFilterWorking || session.cleanupResult == nil {
+            ProgressView().controlSize(.small)
+            Text("Filtering…").foregroundStyle(.secondary)
+        } else if let result = session.cleanupResult {
+            Text(summaryText(result))
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+                .help(explanation(filter))
+        }
+    }
+
+    private func summaryText(_ result: CleanupFilterResult) -> String {
+        let size = SizeFormatter.string(result.totalBytes)
+        let count = result.matchCount.formatted()
+        let items = result.matchCount == 1 ? "item" : "items"
+        switch result.filter {
+        case .safeToClean:
+            return "Safe to clean: \(count) \(items) · \(size)"
+        case .checkFirst:
+            return "Check first: \(count) \(items) · \(size)"
+        case .category(.duplicates):
+            return "Duplicates: \(count) \(items) · \(size), counting every copy"
+        default:
+            return "\(result.filter.title): \(count) \(items) · \(size)"
+        }
+    }
+
+    private func explanation(_ filter: CleanupFilter) -> String {
+        switch filter {
+        case .category(.largeFiles):
+            return "Files of at least 100 MB. Folders that hold them stay visible so you can reach them."
+        case .category(.oldFiles):
+            return "Files not changed in over a year. Folders that hold them stay visible so you can reach them."
+        case .category(.downloads):
+            return "Files in Downloads that are at least 100 MB or haven't changed in over a year."
+        case .category(.duplicates):
+            return "Every copy the duplicate finder found, including the one you'd keep."
+        default:
+            return "Folders that hold matching items stay visible so you can reach them. Items inside a match are shown too."
+        }
     }
 }
 
