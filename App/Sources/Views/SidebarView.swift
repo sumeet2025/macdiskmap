@@ -175,6 +175,17 @@ private struct SidebarBottomChrome: View {
             .controlSize(.large)
             .help("Compare two folders, drives or phones (⇧⌘C)")
 
+            Button {
+                model.showDuplicates()
+            } label: {
+                Label("Duplicate Finder", systemImage: "doc.on.doc")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(!model.canFindDuplicates)
+            .help("Find files with identical contents in this scan (⇧⌘D)")
+
             HStack {
                 Spacer()
                 Button {
