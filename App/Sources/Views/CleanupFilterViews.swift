@@ -24,16 +24,10 @@ struct CleanupFilterMenu: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text("Show:")
-                    .foregroundStyle(.secondary)
-                Text(session.cleanupFilter.title)
-            }
-            .padding(.horizontal, 6)
+            Text("Show: \(session.cleanupFilter.title)")
         }
-        .menuStyle(.button)
-        .buttonStyle(.borderless)
-        .fixedSize()
+        .menuIndicator(.visible)
+        .frame(minWidth: 165, alignment: .leading)
         .help("Show only certain items in the tree and treemap. Nothing is changed or deleted.")
     }
 
