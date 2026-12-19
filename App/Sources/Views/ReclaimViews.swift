@@ -10,7 +10,16 @@ struct ReclaimCard: View {
     @ObservedObject var session: ScanSession
     let root: FileNode
 
-    @State private var safeItems: [ReclaimItem]?
+    /// Safe-to-clean items worked out by this card when the session has no matching cache yet.
+    @State private var localSafeItems: [ReclaimItem]?
+    @State private var localSafeItemsKey: String?
+
+    /// The cached result for this scan if it matches, otherwise what this card worked out.
+    private var safeItems: [ReclaimItem]? {
+        if let cached = session.cachedSafeItems(sizeMode: model.sizeMode) { return cached }
+        if localSafeItemsKey == session.safeItemsCacheKey(sizeMode: model.sizeMode) { return localSafeItems }
+        return nil
+    }
     @State private var showingSafeItems = false
     /// When the current safe-to-clean check started, for the elapsed timer.
     @State private var safeItemsStartedAt = Date()
@@ -102,20 +111,34 @@ struct ReclaimCard: View {
         .padding(.vertical, 8)
         .background(Color(nsColor: .controlBackgroundColor))
         .task(id: "\(session.url.path)|\(session.treeRevision)|\(model.sizeMode.rawValue)") {
-            safeItems = nil
-            safeItemsStartedAt = Date()
-            let classifier = model.safety
+            let session = self.session
             let mode = model.sizeMode
-            let root = self.root
-            let flag = TransferCancel()
-            let items = await withTaskCancellationHandler {
-                await Task.detached(priority: .userInitiated) {
-                    ReclaimEstimator.safeItems(in: root, classifier: classifier, mode: mode, isCancelled: { flag.isSet })
-                }.value
-            } onCancel: {
-                flag.set()
+            let key = session.safeItemsCacheKey(sizeMode: mode)
+            if session.cachedSafeItems(sizeMode: mode) != nil { return }
+            if session.safeItemsInProgress == key {
+                // Another card already started this check; show its result when it arrives.
+                return
             }
-            if !Task.isCancelled { safeItems = items ?? [] }
+            localSafeItems = nil
+            localSafeItemsKey = nil
+            safeItemsStartedAt = Date()
+            session.safeItemsInProgress = key
+            let classifier = model.safety
+            let root = self.root
+            let revision = session.treeRevision
+            // Runs to the end even if the user switches to another drive meanwhile, so the
+            // result is ready when they come back. The result is stored on the session that
+            // started it, and only if that scan hasn't changed since.
+            let items = await Task.detached(priority: .userInitiated) {
+                ReclaimEstimator.safeItems(in: root, classifier: classifier, mode: mode)
+            }.value
+            if session.safeItemsInProgress == key { session.safeItemsInProgress = nil }
+            guard let items, session.treeRevision == revision else { return }
+            session.cachedSafeItems = items
+            session.cachedSafeItemsRevision = revision
+            session.cachedSafeItemsSizeMode = mode
+            localSafeItems = items
+            localSafeItemsKey = key
         }
         .sheet(isPresented: $showingSafeItems) {
             SafeToCleanSheet(items: safeItems ?? [], root: root, mode: model.sizeMode)

@@ -35,6 +35,26 @@ final class ScanSession: ObservableObject, Identifiable {
     /// Bumped whenever the tree is re-sorted so views refresh (FileNode is a class).
     @Published var treeRevision = 0
 
+    /// The safe-to-clean items worked out for the reclaim card, kept so switching to another
+    /// drive and back doesn't work them out again.
+    @Published var cachedSafeItems: [ReclaimItem]?
+    /// The `treeRevision` and size mode the cached items were worked out for.
+    var cachedSafeItemsRevision: Int?
+    var cachedSafeItemsSizeMode: SizeMode?
+    /// The revision and size mode a safe-to-clean check is currently running for, so a second
+    /// card for the same scan doesn't start it again.
+    var safeItemsInProgress: String?
+
+    func safeItemsCacheKey(sizeMode: SizeMode) -> String {
+        "\(treeRevision)|\(sizeMode.rawValue)"
+    }
+
+    /// The cached safe-to-clean items, if they match the current tree and size mode.
+    func cachedSafeItems(sizeMode: SizeMode) -> [ReclaimItem]? {
+        guard let cachedSafeItems, cachedSafeItemsRevision == treeRevision, cachedSafeItemsSizeMode == sizeMode else { return nil }
+        return cachedSafeItems
+    }
+
     var task: Task<Void, Never>?
     var generation = 0
 
