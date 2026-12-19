@@ -50,7 +50,16 @@ final class DuplicatesStore: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var report = DuplicateReport()
-    @Published var filter: DuplicateFinder.Filter = .all
+    @Published var filter: DuplicateFinder.Filter = .all {
+        didSet {
+            // Photos & videos can't show Documents, Archives and the like.
+            if filter == .photosAndVideos, let category = categoryFilter, category != .pictures, category != .videos {
+                categoryFilter = nil
+            }
+        }
+    }
+    /// Show only one kind of file, or nil for all kinds.
+    @Published var categoryFilter: DuplicateFileCategory?
     /// Paths picked for removal.
     @Published var selected: Set<String> = []
     @Published var keepRule: DuplicateKeepRule = .oldest
@@ -133,14 +142,29 @@ final class DuplicatesStore: ObservableObject {
         hasResults && searchedFilter == .photosAndVideos && filter == .all
     }
 
-    /// Groups matching the All files / Photos & videos choice and the minimum size, in the chosen order.
-    var groups: [DuplicateGroup] {
+    /// Groups matching the All files / Photos & videos choice and the minimum size, in the chosen order,
+    /// before the file-type filter. The stats strip uses these so every kind stays listed.
+    var groupsBeforeCategory: [DuplicateGroup] {
         var result = filter == .all ? report.groups : report.groups.filter(\.isPhotoOrVideo)
         if hasResults {
             result = DuplicateStats.filter(result, minimumSize: minimumSize.rawValue)
         }
         return sortOrder.sorted(result)
     }
+
+    /// The groups shown in the list and preview.
+    var groups: [DuplicateGroup] {
+        let result = groupsBeforeCategory
+        guard let categoryFilter else { return result }
+        return result.filter { DuplicateFileCategory.of($0) == categoryFilter }
+    }
+
+    /// Clicks a kind of file to show only it; clicking it again shows all kinds.
+    func toggleCategory(_ category: DuplicateFileCategory) {
+        categoryFilter = categoryFilter == category ? nil : category
+    }
+
+    var wastedBytesBeforeCategory: Int64 { groupsBeforeCategory.reduce(0) { $0 + $1.wastedBytes } }
 
     /// True when the minimum size is now smaller than what the results were searched with,
     /// so smaller duplicates can only be found by searching again.
@@ -152,9 +176,9 @@ final class DuplicatesStore: ObservableObject {
         DuplicateMinimumSize(rawValue: searchedMinimumSize)?.title ?? SizeFormatter.string(searchedMinimumSize)
     }
 
-    /// Duplicates by kind of file, for the stats strip.
+    /// Duplicates by kind of file, for the stats strip, before the file-type filter.
     var categoryStats: [DuplicateCategoryStat] {
-        DuplicateStats.byCategory(groups)
+        DuplicateStats.byCategory(groupsBeforeCategory)
     }
 
     /// The group shown in the preview, if it's still in the visible results.
@@ -332,6 +356,7 @@ final class DuplicatesStore: ObservableObject {
                 self.searchedMinimumSize = searchMinimum
                 self.focusedGroupID = nil
                 self.focusedFilePath = nil
+                self.categoryFilter = nil
                 self.searchedScopeTitle = title
                 self.searchedPaths = paths
                 self.phase = .finished
@@ -346,11 +371,35 @@ final class DuplicatesStore: ObservableObject {
         phase = searchedPaths.isEmpty ? .idle : .finished
     }
 
-    /// Picks every copy but one in each visible group, never protected files.
+    /// Picks every copy but one in each visible group, never protected files. Picks in groups that
+    /// aren't shown are kept, so batches picked under another filter aren't lost.
     func autoSelect(rule: DuplicateKeepRule, isProtected: (String) -> Bool) {
         keepRule = rule
-        selected = DuplicateFinder.autoSelect(groups, rule: rule, isProtected: isProtected)
+        let visible = Set(groups.flatMap { $0.files.map(\.path) })
+        selected = selected.subtracting(visible).union(DuplicateFinder.autoSelect(groups, rule: rule, isProtected: isProtected))
         notice = nil
+    }
+
+    /// How many copies in this group are marked for removal.
+    func selectedCount(in group: DuplicateGroup) -> Int {
+        group.files.filter { selected.contains($0.path) }.count
+    }
+
+    /// Marks every copy but the one kept by `keepRule` in just this group, never protected files.
+    func selectExtras(in group: DuplicateGroup, isProtected: (String) -> Bool) {
+        selected.formUnion(DuplicateFinder.autoSelect([group], rule: keepRule, isProtected: isProtected))
+        notice = nil
+    }
+
+    /// Unmarks every copy in just this group.
+    func clearSelection(in group: DuplicateGroup) {
+        selected.subtract(group.files.map(\.path))
+        notice = nil
+    }
+
+    /// Clears the marks in the groups that are shown, keeping marks in hidden groups.
+    func clearVisibleSelection() {
+        selected.subtract(visibleSelection)
     }
 
     /// Toggles one copy, refusing to pick the last unpicked copy in its group.

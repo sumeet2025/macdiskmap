@@ -55,4 +55,31 @@ final class DuplicateBrowsingTests: XCTestCase {
         XCTAssertEqual(ids(DuplicateStats.filter(sample, minimumSize: 500)), ["a", "c"])
         XCTAssertTrue(DuplicateStats.filter(sample, minimumSize: 901).isEmpty)
     }
+
+    func testCategoryFilter() {
+        XCTAssertEqual(ids(DuplicateStats.filter(sample, category: nil)), ["a", "b", "c", "d"])
+        XCTAssertEqual(ids(DuplicateStats.filter(sample, category: .videos)), ["a"])
+        XCTAssertEqual(ids(DuplicateStats.filter(sample, category: .pictures)), ["b"])
+        XCTAssertEqual(ids(DuplicateStats.filter(sample, category: .audio)), ["d"])
+        XCTAssertEqual(ids(DuplicateStats.filter(sample, category: .documents)), ["c"])
+        XCTAssertTrue(DuplicateStats.filter(sample, category: .archives).isEmpty)
+    }
+
+    func testSelectExtrasInOneGroupOnly() {
+        let one = DuplicateFinder.autoSelect([sample[1]], rule: .shortestPath)
+        XCTAssertEqual(one.count, 2)
+        XCTAssertTrue(one.isSubset(of: Set(sample[1].files.map(\.path))))
+
+        let withoutProtected = DuplicateFinder.autoSelect([sample[3]], rule: .shortestPath) { $0.hasSuffix("d_song 4.mp3") }
+        XCTAssertEqual(withoutProtected.count, 2)
+        XCTAssertFalse(withoutProtected.contains("/Users/sam/d_song 4.mp3"))
+
+        // Removing the marked copies leaves the other groups ready for the next batch.
+        let remaining = sample.compactMap { group -> DuplicateGroup? in
+            let files = group.files.filter { !one.contains($0.path) }
+            return files.count > 1 ? DuplicateGroup(id: group.id, size: group.size, files: files) : nil
+        }
+        // Group b had three copies; two were removed, so only one is left and the group is gone.
+        XCTAssertEqual(ids(remaining), ["a", "c", "d"])
+    }
 }

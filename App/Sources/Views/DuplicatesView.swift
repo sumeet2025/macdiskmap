@@ -297,27 +297,31 @@ struct DuplicatesView: View {
         }
     }
 
-    /// "12 groups · 340 MB in duplicates | 64 pictures · 64 MB | 12 videos · 1.2 GB"
+    /// Clickable pills: "All (12 groups · 340 MB) | 64 pictures · 64 MB | 12 videos · 1.2 GB".
+    /// Clicking a kind shows only that kind; clicking it again, or All, shows everything.
     private var statsStrip: some View {
         let stats = store.categoryStats
-        let files = store.groups.reduce(0) { $0 + $1.files.count }
+        let all = store.groupsBeforeCategory
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                Text("\(store.groups.count.formatted()) \(store.groups.count == 1 ? "group" : "groups") · \(files.formatted()) files · \(SizeFormatter.string(store.wastedBytes)) in duplicates")
-                    .fontWeight(.semibold)
+            HStack(spacing: 6) {
+                CategoryPill(title: "All (\(all.count.formatted()) \(all.count == 1 ? "group" : "groups") · \(SizeFormatter.string(store.wastedBytesBeforeCategory)))",
+                             active: store.categoryFilter == nil) {
+                    store.categoryFilter = nil
+                }
+                .help("Show duplicates of every kind of file")
                 ForEach(stats) { stat in
-                    Text("|")
-                        .foregroundStyle(.tertiary)
-                    Text(stat.summary)
-                        .foregroundStyle(.secondary)
+                    CategoryPill(title: stat.summary, active: store.categoryFilter == stat.category) {
+                        store.toggleCategory(stat.category)
+                    }
+                    .help(store.categoryFilter == stat.category ? "Show every kind of file again" : "Show only \(stat.category.label(count: 2))")
                 }
             }
             .font(.callout)
             .monospacedDigit()
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
         }
-        .help("Counts every copy in the duplicate groups shown. The size is the space freed by keeping one copy of each.")
+        .help("Counts every copy in the duplicate groups. The size is the space freed by keeping one copy of each.")
     }
 
     /// Shows the first group in the preview until the user clicks one, and moves on if the
@@ -343,7 +347,18 @@ struct DuplicatesView: View {
         case .running:
             DuplicateSearchProgress(store: store)
         case .finished:
-            if store.groups.isEmpty {
+            if store.groups.isEmpty && !store.groupsBeforeCategory.isEmpty {
+                VStack(spacing: 0) {
+                    statsStrip
+                    Divider()
+                    VStack(spacing: 10) {
+                        Text("No duplicates of this kind in the current results.")
+                            .foregroundStyle(.secondary)
+                        Button("Show All Kinds") { store.categoryFilter = nil }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else if store.groups.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.circle")
                         .font(.system(size: 34))
@@ -369,11 +384,11 @@ struct DuplicatesView: View {
                     }
                 }
             } label: {
-                Label("Select Duplicates", systemImage: "checklist")
+                Label("Select All Visible", systemImage: "checklist")
             }
             .fixedSize()
-            .help("Pick every copy but one in each group. Protected files are never picked.")
-            Button("Clear") { store.selected = [] }
+            .help("Pick every copy but one in each group that's shown. Protected files are never picked.")
+            Button("Clear Selection") { store.clearVisibleSelection() }
                 .disabled(store.visibleSelection.isEmpty)
             if let notice = store.notice, !notice.contains("in this scan") {
                 Text(notice)
@@ -383,13 +398,16 @@ struct DuplicatesView: View {
             Spacer()
             Text(store.visibleSelection.isEmpty
                  ? "Nothing selected"
-                 : "\(store.visibleSelection.count.formatted()) selected · \(SizeFormatter.string(store.selectedBytes))")
+                 : "\(store.visibleSelection.count.formatted()) \(store.visibleSelection.count == 1 ? "file" : "files") selected (\(SizeFormatter.string(store.selectedBytes)))")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
             Button {
                 model.beginDuplicateDeletion(store.visibleSelection)
             } label: {
-                Label("Move to Vault…", systemImage: "archivebox")
+                Label(store.visibleSelection.isEmpty
+                      ? "Move to Vault…"
+                      : "Move \(store.visibleSelection.count.formatted()) to Vault (\(SizeFormatter.string(store.selectedBytes)))…",
+                      systemImage: "archivebox")
             }
             .buttonStyle(.borderedProminent)
             .disabled(store.visibleSelection.isEmpty || model.browseDeletionRunning)
@@ -497,6 +515,7 @@ private struct DuplicateGroupCard: View {
                     Text("\(SizeFormatter.string(group.wastedBytes)) extra")
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
+                    GroupSelectionButton(group: group, store: store)
                 }
                 ForEach(group.files) { file in
                     DuplicateFileRow(file: file,
@@ -513,6 +532,8 @@ private struct DuplicateGroupCard: View {
         }
         .padding(12)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(store.selectedCount(in: group) > 0 ? Color.accentColor.opacity(0.08) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(isFocused ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: isFocused ? 2 : 1)
@@ -638,6 +659,7 @@ private struct DuplicatePreviewPane: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
+                GroupSelectionButton(group: group, store: store)
             }
             Spacer()
             Picker("Position", selection: $onTop) {
@@ -818,5 +840,47 @@ private struct FilePreviewView: NSViewRepresentable {
 
     static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
         (nsView as? QLPreviewView)?.close()
+    }
+}
+
+/// A stats pill that filters the list by kind of file.
+private struct CategoryPill: View {
+    let title: String
+    let active: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .fontWeight(active ? .semibold : .regular)
+                .foregroundStyle(active ? Color.white : Color.primary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 3)
+                .background(active ? Color.accentColor : Color.secondary.opacity(0.12), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// "Select extras" for one group, or "2 marked · Clear" when some copies in it are marked.
+private struct GroupSelectionButton: View {
+    @EnvironmentObject private var model: AppModel
+    let group: DuplicateGroup
+    @ObservedObject var store: DuplicatesStore
+
+    var body: some View {
+        let marked = store.selectedCount(in: group)
+        if marked > 0 {
+            Button("\(marked) marked · Clear") { store.clearSelection(in: group) }
+                .controlSize(.small)
+                .help("Unmark every copy in this group")
+        } else {
+            Button("Select extras") {
+                store.selectExtras(in: group) { model.safety.classify($0).level == .protected }
+            }
+            .controlSize(.small)
+            .help("Mark every copy in this group except the one kept by \(store.keepRule.title.lowercased()). Protected files are never marked.")
+        }
     }
 }
