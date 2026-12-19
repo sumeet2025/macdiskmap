@@ -29,6 +29,7 @@ struct CleanupFilterMenu: View {
             .pickerStyle(.menu)
             .fixedSize()
         }
+        .padding(.leading, 10)
         .help("Show only certain items in the tree and treemap. Nothing is changed or deleted.")
     }
 }
