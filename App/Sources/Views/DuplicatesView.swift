@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 import QuickLook
 import QuickLookThumbnailing
+import QuickLookUI
 import MacDiskMapKit
 
 /// Files with identical contents in the current scan, biggest waste first.
@@ -12,6 +13,9 @@ struct DuplicatesView: View {
     @State private var previewURL: URL?
     @State private var previewItems: [URL] = []
     @State private var showingOptions = false
+    /// Remembered between launches. The preview starts at the bottom.
+    @AppStorage("duplicates.previewVisible") private var previewVisible = true
+    @AppStorage("duplicates.previewOnTop") private var previewOnTop = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,6 +29,10 @@ struct DuplicatesView: View {
             }
             if store.resultsArePhotosOnly {
                 photosOnlyBar
+                Divider()
+            }
+            if store.resultsMissSmallerFiles && !store.isRunning {
+                smallerFilesBar
                 Divider()
             }
             content
@@ -84,7 +92,8 @@ struct DuplicatesView: View {
     }
 
 
-    /// Scope, minimum size and exclusions. Changing them takes effect on Search Again.
+    /// Scope, minimum size, exclusions and sort order. Scope and exclusions take effect on Search Again;
+    /// minimum size filters the results straight away once a search is done, and sort order too.
     private var optionsBar: some View {
         HStack(spacing: 12) {
             Text("Search in:")
@@ -107,12 +116,24 @@ struct DuplicatesView: View {
                 optionsPopover
             }
             .help("Choose which folders the search leaves out")
+            Picker("Sort by", selection: $store.sortOrder) {
+                ForEach(DuplicateSortOrder.allCases) { order in
+                    Text(order.title).tag(order)
+                }
+            }
+            .fixedSize()
+            .help("Order the duplicate groups")
             Spacer(minLength: 0)
             if store.hasResults && !store.isRunning {
-                Text("Change these, then click Search Again.")
+                Text("Scope and exclusions change on Search Again.")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
+            Toggle(isOn: $previewVisible) {
+                Label("Preview", systemImage: "rectangle.split.2x1")
+            }
+            .toggleStyle(.button)
+            .help(previewVisible ? "Hide the side-by-side preview" : "Show the side-by-side preview")
         }
         .disabled(store.isRunning)
         .controlSize(.small)
@@ -210,6 +231,103 @@ struct DuplicatesView: View {
         .padding(.vertical, 6)
     }
 
+    private var smallerFilesBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal.decrease.circle")
+                .foregroundStyle(.secondary)
+            Text(store.searchedMinimumSize == 1
+                 ? "Current results only include files of certain sizes."
+                 : "Current results only include files of \(store.searchedMinimumSizeTitle) or larger.")
+            Spacer()
+            Button("Search Again") { model.rescanDuplicates() }
+                .controlSize(.small)
+                .help("Search again with the smaller minimum size")
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    /// The stats strip and the list, with the preview pane below or above it.
+    private var resultsWithPreview: some View {
+        Group {
+            if previewVisible {
+                VSplitView {
+                    if previewOnTop {
+                        previewPane
+                            .frame(minHeight: 180, idealHeight: 280)
+                    }
+                    listWithStats
+                        .frame(minHeight: 140)
+                    if !previewOnTop {
+                        previewPane
+                            .frame(minHeight: 180, idealHeight: 280)
+                    }
+                }
+            } else {
+                listWithStats
+            }
+        }
+        .onAppear { focusFirstGroupIfNeeded() }
+        .onChange(of: store.groups.map(\.id)) { _, _ in focusFirstGroupIfNeeded() }
+    }
+
+    private var previewPane: some View {
+        DuplicatePreviewPane(store: store, onTop: $previewOnTop, hide: { previewVisible = false }, quickLook: quickLook)
+    }
+
+    private var listWithStats: some View {
+        VStack(spacing: 0) {
+            statsStrip
+            Divider()
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(store.groups.prefix(500)) { group in
+                        DuplicateGroupCard(group: group, store: store, quickLook: quickLook,
+                                           focus: { file in store.focus(group, file: file) })
+                    }
+                    if store.groups.count > 500 {
+                        Text("Showing the first 500 groups in this order.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(12)
+            }
+        }
+    }
+
+    /// "12 groups · 340 MB in duplicates | 64 pictures · 64 MB | 12 videos · 1.2 GB"
+    private var statsStrip: some View {
+        let stats = store.categoryStats
+        let files = store.groups.reduce(0) { $0 + $1.files.count }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                Text("\(store.groups.count.formatted()) \(store.groups.count == 1 ? "group" : "groups") · \(files.formatted()) files · \(SizeFormatter.string(store.wastedBytes)) in duplicates")
+                    .fontWeight(.semibold)
+                ForEach(stats) { stat in
+                    Text("|")
+                        .foregroundStyle(.tertiary)
+                    Text(stat.summary)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.callout)
+            .monospacedDigit()
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+        }
+        .help("Counts every copy in the duplicate groups shown. The size is the space freed by keeping one copy of each.")
+    }
+
+    /// Shows the first group in the preview until the user clicks one, and moves on if the
+    /// previewed group is filtered out or deleted.
+    private func focusFirstGroupIfNeeded() {
+        if store.focusedGroup == nil, let first = store.groups.first {
+            store.focus(first)
+        }
+    }
+
     // MARK: Content
 
     @ViewBuilder
@@ -237,19 +355,7 @@ struct DuplicatesView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(store.groups.prefix(500)) { group in
-                            DuplicateGroupCard(group: group, store: store, quickLook: quickLook)
-                        }
-                        if store.groups.count > 500 {
-                            Text("Showing the 500 groups that waste the most space.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(12)
-                }
+                resultsWithPreview
             }
         }
     }
@@ -268,25 +374,25 @@ struct DuplicatesView: View {
             .fixedSize()
             .help("Pick every copy but one in each group. Protected files are never picked.")
             Button("Clear") { store.selected = [] }
-                .disabled(store.selected.isEmpty)
+                .disabled(store.visibleSelection.isEmpty)
             if let notice = store.notice, !notice.contains("in this scan") {
                 Text(notice)
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
             Spacer()
-            Text(store.selected.isEmpty
+            Text(store.visibleSelection.isEmpty
                  ? "Nothing selected"
-                 : "\(store.selected.count.formatted()) selected · \(SizeFormatter.string(store.selectedBytes))")
+                 : "\(store.visibleSelection.count.formatted()) selected · \(SizeFormatter.string(store.selectedBytes))")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
             Button {
-                model.beginDuplicateDeletion(store.selected)
+                model.beginDuplicateDeletion(store.visibleSelection)
             } label: {
                 Label("Move to Vault…", systemImage: "archivebox")
             }
             .buttonStyle(.borderedProminent)
-            .disabled(store.selected.isEmpty || model.browseDeletionRunning)
+            .disabled(store.visibleSelection.isEmpty || model.browseDeletionRunning)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -366,6 +472,10 @@ private struct DuplicateGroupCard: View {
     let group: DuplicateGroup
     @ObservedObject var store: DuplicatesStore
     let quickLook: (DuplicateFile, DuplicateGroup) -> Void
+    /// Called when the user clicks a copy, to show the group in the preview.
+    let focus: (DuplicateFile?) -> Void
+
+    private var isFocused: Bool { store.focusedGroupID == group.id }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -392,14 +502,23 @@ private struct DuplicateGroupCard: View {
                     DuplicateFileRow(file: file,
                                      selected: store.selected.contains(file.path),
                                      verdict: model.showsSafetyColours ? model.safety.classify(file.path) : nil,
-                                     toggle: { store.toggle(file, in: group) },
+                                     toggle: {
+                                         focus(file)
+                                         store.toggle(file, in: group)
+                                     },
                                      quickLook: { quickLook(file, group) })
+                        .simultaneousGesture(TapGesture().onEnded { focus(file) })
                 }
             }
         }
         .padding(12)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(isFocused ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08), lineWidth: isFocused ? 2 : 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { focus(nil) }
     }
 }
 
@@ -489,5 +608,215 @@ struct FileThumbnail: View {
             return nil
         }
         return representation.nsImage
+    }
+}
+
+/// Side-by-side preview of the copies in the selected duplicate group. It sits below the list by
+/// default, can move above it, can be resized by dragging the divider, and can be hidden.
+private struct DuplicatePreviewPane: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var store: DuplicatesStore
+    @Binding var onTop: Bool
+    let hide: () -> Void
+    let quickLook: (DuplicateFile, DuplicateGroup) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            content
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Label("Preview", systemImage: "rectangle.split.2x1")
+                .font(.callout.weight(.semibold))
+            if let group = store.focusedGroup {
+                Text("\(group.files.count) copies · \(SizeFormatter.string(group.size)) each · \(SizeFormatter.string(group.wastedBytes)) extra")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Spacer()
+            Picker("Position", selection: $onTop) {
+                Image(systemName: "rectangle.bottomhalf.inset.filled").tag(false)
+                    .help("Show the preview at the bottom")
+                Image(systemName: "rectangle.tophalf.inset.filled").tag(true)
+                    .help("Show the preview at the top")
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .help("Show the preview below or above the list")
+            Button(action: hide) {
+                Image(systemName: "xmark")
+            }
+            .buttonStyle(.borderless)
+            .help("Hide the preview")
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let group = store.focusedGroup {
+            GeometryReader { geo in
+                let count = max(1, group.files.count)
+                let spacing: CGFloat = 10
+                let available = geo.size.width - 20 - spacing * CGFloat(min(count, 3) - 1)
+                let cardWidth = count <= 3 ? max(180, available / CGFloat(count)) : max(220, (geo.size.width - 20) / 3)
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: spacing) {
+                        ForEach(group.files) { file in
+                            DuplicatePreviewCard(file: file, group: group, store: store,
+                                                 highlighted: file.path == store.focusedFilePath,
+                                                 quickLook: { quickLook(file, group) })
+                                .frame(width: cardWidth)
+                        }
+                    }
+                    .padding(10)
+                }
+            }
+        } else {
+            VStack(spacing: 6) {
+                Image(systemName: "rectangle.split.2x1")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.tertiary)
+                Text("Click a file in the list to compare its copies side by side.")
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
+
+/// One copy in the side-by-side preview: the file itself, its name, full path, size and date.
+private struct DuplicatePreviewCard: View {
+    @EnvironmentObject private var model: AppModel
+    let file: DuplicateFile
+    let group: DuplicateGroup
+    @ObservedObject var store: DuplicatesStore
+    let highlighted: Bool
+    let quickLook: () -> Void
+
+    private var selected: Bool { store.selected.contains(file.path) }
+    private var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Group {
+                if exists {
+                    FilePreviewView(url: file.url)
+                } else {
+                    VStack(spacing: 6) {
+                        Image(systemName: "questionmark.folder")
+                            .font(.system(size: 28))
+                            .foregroundStyle(.tertiary)
+                        Text("This file is no longer here.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
+            .background(Color(nsColor: .underPageBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+
+            HStack(spacing: 6) {
+                if model.showsSafetyColours {
+                    SafetyDot(verdict: model.safety.classify(file.path), size: 11, followsBadgeSize: false)
+                }
+                Text(file.name)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .strikethrough(selected, color: .secondary)
+                Spacer(minLength: 4)
+                if highlighted {
+                    Text("Clicked")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.accentColor.opacity(0.18), in: Capsule())
+                }
+            }
+            Text(file.path)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .help(file.path)
+            HStack(spacing: 8) {
+                Text(SizeFormatter.string(file.size))
+                    .monospacedDigit()
+                if let date = file.modificationDate {
+                    Text(date.formatted(date: .abbreviated, time: .shortened))
+                }
+                Spacer(minLength: 4)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Toggle(selected ? "Marked for removal" : "Keep", isOn: Binding(get: { selected }, set: { _ in
+                    store.focus(group, file: file)
+                    store.toggle(file, in: group)
+                }))
+                .toggleStyle(.checkbox)
+                .help(selected ? "This copy will be moved to the Vault" : "Mark this copy for removal")
+                Spacer(minLength: 4)
+                Button(action: quickLook) {
+                    Image(systemName: "eye")
+                }
+                .buttonStyle(.borderless)
+                .help("Quick Look")
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+                .buttonStyle(.borderless)
+                .help("Reveal in Finder")
+            }
+            .font(.caption)
+        }
+        .padding(8)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(highlighted ? Color.accentColor : Color.primary.opacity(0.08), lineWidth: highlighted ? 2 : 1)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { store.focus(group, file: file) }
+    }
+}
+
+/// A Quick Look preview of one file, for images, videos, PDFs, text, documents and more.
+private struct FilePreviewView: NSViewRepresentable {
+    let url: URL
+
+    func makeNSView(context: Context) -> NSView {
+        guard let preview = QLPreviewView(frame: .zero, style: .compact) else { return NSView() }
+        preview.autostarts = true
+        preview.shouldCloseWithWindow = false
+        preview.previewItem = url as NSURL
+        return preview
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        guard let preview = nsView as? QLPreviewView else { return }
+        if (preview.previewItem as? NSURL) as URL? != url {
+            preview.previewItem = url as NSURL
+        }
+    }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: ()) {
+        (nsView as? QLPreviewView)?.close()
     }
 }
