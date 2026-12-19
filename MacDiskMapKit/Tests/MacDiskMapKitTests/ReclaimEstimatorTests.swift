@@ -121,4 +121,40 @@ extension ReclaimEstimatorTests {
         let items = try XCTUnwrap(ReclaimEstimator.safeItems(in: system, classifier: SafetyClassifier(homeDirectory: "/Users/me"), mode: .logical))
         XCTAssertTrue(items.isEmpty)
     }
+
+    func testSafeItemsScalesToLargeTree() throws {
+        func dir(_ path: String) -> FileNode {
+            FileNode(url: URL(fileURLWithPath: path), name: (path as NSString).lastPathComponent, kind: .directory, deviceID: 1, inode: 0)
+        }
+        func file(_ path: String, _ size: Int64) -> FileNode {
+            let node = FileNode(url: URL(fileURLWithPath: path), name: (path as NSString).lastPathComponent, kind: .file, deviceID: 1, inode: 0)
+            node.ownLogicalSize = size
+            node.ownAllocatedSize = size
+            return node
+        }
+        let root = dir("/")
+        let users = dir("/Users"), me = dir("/Users/me"), docs = dir("/Users/me/Documents")
+        let lib = dir("/Users/me/Library"), caches = dir("/Users/me/Library/Caches")
+        caches.append(child: file("/Users/me/Library/Caches/cache.db", 4096))
+        lib.append(child: caches)
+        for i in 0..<200 {
+            let folder = dir("/Users/me/Documents/Folder_\(i)")
+            for j in 0..<500 {
+                folder.append(child: file("/Users/me/Documents/Folder_\(i)/File_\(j).txt", 100))
+            }
+            docs.append(child: folder)
+        }
+        me.append(child: docs)
+        me.append(child: lib)
+        users.append(child: me)
+        root.append(child: users)
+        root.aggregate()
+
+        let classifier = SafetyClassifier(homeDirectory: "/Users/me")
+        let start = Date()
+        let items = try XCTUnwrap(ReclaimEstimator.safeItems(in: root, classifier: classifier, mode: .allocated))
+        let elapsed = Date().timeIntervalSince(start)
+        XCTAssertEqual(items.map(\.path), ["/Users/me/Library/Caches"])
+        XCTAssertLessThan(elapsed, 2.0, "100k-node safeItems sweep took \(elapsed)s")
+    }
 }

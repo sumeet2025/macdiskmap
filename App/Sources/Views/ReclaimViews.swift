@@ -36,7 +36,7 @@ struct ReclaimCard: View {
                         .background(Color.secondary.opacity(0.15), in: Capsule())
                         .help("A rough guide: green items from the safety rules, extra copies of duplicate files, and what's in the Vault. Some apps rebuild caches, and you decide what to delete.")
                 }
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     ReclaimLine(color: SafetyLevel.safe.color, title: "Safe to clean",
                                 value: safeItems == nil ? "…" : SizeFormatter.string(estimate.safeBytes)) {
                         showingSafeItems = true
@@ -44,11 +44,19 @@ struct ReclaimCard: View {
                     .disabled(safeItems?.isEmpty ?? true)
                     .help("Caches, logs, build folders and similar items the safety rules mark green")
 
+                    Text("|")
+                        .font(.callout)
+                        .foregroundStyle(.tertiary)
+
                     ReclaimLine(color: .purple, title: "Duplicates",
                                 value: estimate.duplicateBytes.map(SizeFormatter.string) ?? "Find") {
                         model.showDuplicates()
                     }
                     .help(estimate.duplicateBytes == nil ? "Search this scan for duplicate files" : "Extra copies of identical files, keeping one of each")
+
+                    Text("|")
+                        .font(.callout)
+                        .foregroundStyle(.tertiary)
 
                     ReclaimLine(color: .accentColor, title: "In the Vault",
                                 value: SizeFormatter.string(estimate.vaultBytes)) {
@@ -71,7 +79,7 @@ struct ReclaimCard: View {
             let root = self.root
             let flag = TransferCancel()
             let items = await withTaskCancellationHandler {
-                await Task.detached(priority: .utility) {
+                await Task.detached(priority: .userInitiated) {
                     ReclaimEstimator.safeItems(in: root, classifier: classifier, mode: mode, isCancelled: { flag.isSet })
                 }.value
             } onCancel: {
@@ -117,9 +125,6 @@ private struct ReclaimLine: View {
                 Text(value)
                     .fontWeight(.semibold)
                     .monospacedDigit()
-                Image(systemName: "chevron.right")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
             }
             .font(.callout)
             .contentShape(Rectangle())
