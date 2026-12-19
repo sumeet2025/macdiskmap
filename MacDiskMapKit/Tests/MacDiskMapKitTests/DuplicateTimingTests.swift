@@ -50,7 +50,7 @@ final class DuplicateTimingTests: XCTestCase {
         }
         let root = try await DiskScanner().scan(root: base).root
         var seen: [DuplicateProgress] = []
-        _ = DuplicateFinder().find(in: root, progress: { seen.append($0) })
+        _ = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: root, progress: { seen.append($0) })
         XCTAssertTrue(seen.contains { $0.phase == .partialHash && $0.bytesTotal > 0 })
         let last = try XCTUnwrap(seen.last)
         XCTAssertEqual(last.phase, .fullHash)
