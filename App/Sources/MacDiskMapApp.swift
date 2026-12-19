@@ -40,6 +40,10 @@ struct MacDiskMapApp: App {
                 .disabled(model.currentComparison == nil && (model.selectedIDs.isEmpty || model.phase != .finished || model.isShowingIOS))
             }
             CommandMenu("View") {
+                Button("Quick Look") { model.toggleQuickLook() }
+                    .keyboardShortcut("y", modifiers: .command)
+                    .disabled(!model.canQuickLook && !QuickLookController.shared.isShowing)
+                Divider()
                 Toggle("Show Disk Images", isOn: $model.showDiskImages)
                 Toggle("Show Safety Colours", isOn: $model.showsSafetyColours)
                 Divider()

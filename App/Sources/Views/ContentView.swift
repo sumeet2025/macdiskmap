@@ -1,8 +1,10 @@
 import SwiftUI
+import QuickLook
 import MacDiskMapKit
 
 struct ContentView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var quickLook = QuickLookController.shared
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     var body: some View {
@@ -13,6 +15,7 @@ struct ContentView: View {
             DetailView()
         }
         .navigationSplitViewStyle(.balanced)
+        .quickLookPreview($quickLook.url, in: quickLook.items)
         .navigationTitle(navigationTitle)
         .toolbar {
             ToolbarItemGroup {

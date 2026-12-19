@@ -96,6 +96,13 @@ struct TreemapView: View {
             .clipped()
         }
         .id(session.treeRevision)
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(.space) {
+            guard model.canQuickLook || QuickLookController.shared.isShowing else { return .ignored }
+            model.toggleQuickLook()
+            return .handled
+        }
     }
 }
 

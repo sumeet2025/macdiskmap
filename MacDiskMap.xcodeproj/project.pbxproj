@@ -40,6 +40,7 @@
 		E5940EE91F59207F5EC0991B /* SafetyAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB743BEC802DA84556DD271C /* SafetyAppearance.swift */; };
 		F5CB104B83B16BDF94C6BD47 /* CleanupFilterViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 579C2877AA43C88F6C3736F3 /* CleanupFilterViews.swift */; };
 		F69662BCBC82D18FE6E5F4C4 /* ReclaimViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90C5670F1F9A7C7329D41A5 /* ReclaimViews.swift */; };
+		F90CF3850773139A0F65422A /* QuickLookController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E65EAC4B7686840A51A560F /* QuickLookController.swift */; };
 		F9AC308E21C5CEC181928621 /* ScanSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */; };
 		FE76A063EC75A0E9C59A6EA3 /* VaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7193E81A6EF68614FFF2DC90 /* VaultView.swift */; };
 /* End PBXBuildFile section */
@@ -54,6 +55,7 @@
 		1EA0B5CDF4D6714D2595B408 /* IOSDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSDevices.swift; sourceTree = "<group>"; };
 		1EE2909CEA90AAC1AC3157CB /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		283B246C68FFDF5F3515E462 /* Project.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Project.xcconfig; sourceTree = "<group>"; };
+		2E65EAC4B7686840A51A560F /* QuickLookController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickLookController.swift; sourceTree = "<group>"; };
 		2FE63597CE452E95901A2E9C /* IgnoreRulesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IgnoreRulesView.swift; sourceTree = "<group>"; };
 		3320AD43E203F8426ECB6A80 /* MacDiskMapApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDiskMapApp.swift; sourceTree = "<group>"; };
 		3D99D10AA23466D629C6B4F5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
@@ -196,6 +198,7 @@
 				E02448E1E55204BC2E157E2F /* DuplicatesStore.swift */,
 				E58D4E46B8310073EC3A554C /* IgnorePreferences.swift */,
 				1EA0B5CDF4D6714D2595B408 /* IOSDevices.swift */,
+				2E65EAC4B7686840A51A560F /* QuickLookController.swift */,
 				BB743BEC802DA84556DD271C /* SafetyAppearance.swift */,
 				05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */,
 				6A295B067CF700835DF66CC0 /* VaultStore.swift */,
@@ -334,6 +337,7 @@
 				3E36F4FA1DABFDCDB16EA4D0 /* OutlineView.swift in Sources */,
 				D23E5B8C1C66D913F5081A85 /* PhoneAppsView.swift in Sources */,
 				44FEC3DCF718B61276895E38 /* QRCode.swift in Sources */,
+				F90CF3850773139A0F65422A /* QuickLookController.swift in Sources */,
 				F69662BCBC82D18FE6E5F4C4 /* ReclaimViews.swift in Sources */,
 				E5940EE91F59207F5EC0991B /* SafetyAppearance.swift in Sources */,
 				CC32C6AB407E58C43CA015E8 /* SafetyViews.swift in Sources */,

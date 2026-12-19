@@ -506,6 +506,13 @@ private struct CompareRowsView: View {
                         }
                     }
                 }
+                .focusable()
+                .focusEffectDisabled()
+                .onKeyPress(.space) {
+                    guard model.canQuickLook || QuickLookController.shared.isShowing else { return .ignored }
+                    model.toggleQuickLook()
+                    return .handled
+                }
             }
         }
     }
@@ -528,6 +535,8 @@ private struct CompareRowsView: View {
             if let url = row.node.right?.url { model.revealInFinder(url: url) }
         }
         .disabled(!(row.node.right?.isLocal ?? false))
+        Button("Quick Look") { quickLook(row) }
+            .disabled(!((row.node.left?.isLocal ?? false) || (row.node.right?.isLocal ?? false)))
         Divider()
         Button(session.left?.isPhone == true ? "Delete from Left (Phone)…" : "Delete from Left…") {
             actDelete(row, fromLeft: true)
@@ -546,6 +555,14 @@ private struct CompareRowsView: View {
             session.anchorID = row.id
         }
         model.beginTransfer(session, direction: direction, kind: kind)
+    }
+
+    private func quickLook(_ row: CompareRow) {
+        if !session.selectedIDs.contains(row.id) {
+            session.selectedIDs = [row.id]
+            session.anchorID = row.id
+        }
+        model.toggleQuickLook()
     }
 
     private func actDelete(_ row: CompareRow, fromLeft: Bool) {
