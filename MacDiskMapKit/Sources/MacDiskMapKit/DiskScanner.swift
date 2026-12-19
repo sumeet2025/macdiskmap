@@ -4,7 +4,7 @@ import Foundation
 ///
 /// - Uses `lstat`/`readdir`, so symbolic links are never followed (a symlink is a leaf with its own small size).
 /// - Hard-linked files are counted once in allocated totals.
-/// - Directory listings run in parallel on a fixed pool of worker tasks.
+/// - Directory listings run in parallel on a fixed pool of worker threads on a dedicated dispatch queue.
 public struct DiskScanner: Sendable {
     public init() {}
 
@@ -67,28 +67,22 @@ public struct DiskScanner: Sendable {
         let start = Date()
 
         let workers = max(1, options.maxConcurrentDirectories)
+        // The blocking POSIX directory listings run on a dedicated GCD queue, not on Swift's
+        // cooperative thread pool. With one worker per core, blocking workers would otherwise
+        // occupy every cooperative thread and starve the tasks that deliver progress to the UI.
         // Cancelling the calling task must also wake workers that are waiting for directories,
-        // otherwise they would stay suspended and the task group would never finish.
+        // otherwise they would stay blocked and the scan would never return.
         try await withTaskCancellationHandler {
-            do {
-                try await withThrowingTaskGroup(of: Void.self) { group in
-                    for _ in 0..<workers {
-                        group.addTask {
-                            try await Self.worker(state: state)
-                        }
-                    }
-                    try await group.waitForAll()
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                Self.runWorkers(count: workers, state: state, rootNode: rootNode) { error in
+                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
                 }
-            } catch {
-                state.cancel()
-                throw error
             }
             try Task.checkCancellation()
         } onCancel: {
             state.cancel()
         }
 
-        rootNode.aggregate()
         return ScanResult(
             root: rootNode,
             progress: state.snapshotProgress(),
@@ -98,18 +92,74 @@ public struct DiskScanner: Sendable {
         )
     }
 
+    /// Collects the first error thrown by any worker.
+    private final class WorkerOutcome: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: Error?
+
+        var error: Error? {
+            lock.lock(); defer { lock.unlock() }
+            return stored
+        }
+
+        func record(_ error: Error) {
+            lock.lock(); defer { lock.unlock() }
+            // Prefer a real failure over the cancellation it may have triggered.
+            if stored == nil || stored is CancellationError { stored = error }
+        }
+    }
+
+    /// Queue for the blocking directory-listing workers.
+    static let workerQueue = DispatchQueue(
+        label: "com.appfarm33.macdiskmap.scanner",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
+    /// Starts `count` workers on `workerQueue` and calls `completion` once all of them have
+    /// finished (and the tree's totals have been computed), without blocking any thread while waiting.
+    private static func runWorkers(
+        count: Int,
+        state: ScanState,
+        rootNode: FileNode,
+        completion: @escaping @Sendable (Error?) -> Void
+    ) {
+        let outcome = WorkerOutcome()
+        let group = DispatchGroup()
+        for _ in 0..<count {
+            workerQueue.async(group: group) {
+                do {
+                    try worker(state: state)
+                } catch {
+                    state.cancel()
+                    outcome.record(error)
+                }
+            }
+        }
+        group.notify(queue: workerQueue) {
+            if state.isCancelled {
+                completion(outcome.error ?? CancellationError())
+                return
+            }
+            if let error = outcome.error {
+                completion(error)
+                return
+            }
+            // Totalling the tree touches every node, so keep it off the caller's thread too.
+            rootNode.aggregate()
+            completion(nil)
+        }
+    }
+
     static func displayName(forRootPath path: String) -> String {
         if path == "/" { return "/" }
         let name = (path as NSString).lastPathComponent
         return name.isEmpty ? path : name
     }
 
-    private static func worker(state: ScanState) async throws {
-        while let directory = await state.nextDirectory() {
-            if Task.isCancelled {
-                state.cancel()
-                throw CancellationError()
-            }
+    private static func worker(state: ScanState) throws {
+        while let directory = state.nextDirectory() {
+            if state.isCancelled { throw CancellationError() }
             try scanDirectory(directory, state: state)
             state.finishDirectory()
         }
@@ -210,21 +260,22 @@ public struct DiskScanner: Sendable {
     }
 }
 
-/// Shared scan bookkeeping. All access is guarded by `lock`.
+/// Shared scan bookkeeping. All access is guarded by `condition`.
 final class ScanState: @unchecked Sendable {
     let options: ScanOptions
     let rootDevice: UInt64
     private let progressHandler: (@Sendable (ScanProgress) -> Void)?
 
-    private let lock = NSLock()
+    /// Guards all mutable state; waiting workers block on it.
+    private let condition = NSCondition()
     private var queue: [FileNode] = []
     /// Directories queued or being scanned.
     private var outstanding = 0
-    private var waiters: [CheckedContinuation<FileNode?, Never>] = []
     private var cancelled = false
 
     private var progress = ScanProgress()
     private var lastReport = Date.distantPast
+    private var reportedItems = false
     private var hardLinks = Set<InodeKey>()
     private(set) var unreadablePaths: [String] = []
     private(set) var permissionDeniedCount = 0
@@ -244,74 +295,58 @@ final class ScanState: @unchecked Sendable {
     }
 
     var isCancelled: Bool {
-        lock.lock(); defer { lock.unlock() }
+        condition.lock(); defer { condition.unlock() }
         return cancelled
     }
 
     func cancel() {
-        lock.lock()
+        condition.lock()
         cancelled = true
-        let pending = waiters
-        waiters.removeAll()
-        lock.unlock()
-        for waiter in pending { waiter.resume(returning: nil) }
+        condition.broadcast()
+        condition.unlock()
     }
 
     func enqueue(_ directory: FileNode) {
-        lock.lock()
+        condition.lock()
         outstanding += 1
-        if let waiter = waiters.first {
-            waiters.removeFirst()
-            lock.unlock()
-            waiter.resume(returning: directory)
-            return
-        }
         queue.append(directory)
-        lock.unlock()
+        condition.signal()
+        condition.unlock()
     }
 
     /// Returns the next directory to scan, or nil when the scan is complete or cancelled.
-    func nextDirectory() async -> FileNode? {
-        await withCheckedContinuation { (continuation: CheckedContinuation<FileNode?, Never>) in
-            lock.lock()
-            if cancelled || outstanding == 0 {
-                lock.unlock()
-                continuation.resume(returning: nil)
-            } else if let directory = queue.popLast() {
-                lock.unlock()
-                continuation.resume(returning: directory)
-            } else {
-                // Work is in flight elsewhere; wait for it to queue more directories or finish.
-                waiters.append(continuation)
-                lock.unlock()
-            }
+    /// Blocks the calling worker thread (on the scanner's own GCD queue) while other workers
+    /// are still listing directories that may add more work.
+    func nextDirectory() -> FileNode? {
+        condition.lock()
+        defer { condition.unlock() }
+        while true {
+            if cancelled || outstanding == 0 { return nil }
+            if let directory = queue.popLast() { return directory }
+            // Work is in flight elsewhere; wait for it to queue more directories or finish.
+            condition.wait()
         }
     }
 
     /// Marks one queued directory as fully listed.
     func finishDirectory() {
-        lock.lock()
+        condition.lock()
         outstanding -= 1
-        var toResume: [CheckedContinuation<FileNode?, Never>] = []
-        if outstanding == 0 {
-            toResume = waiters
-            waiters.removeAll()
-        }
+        if outstanding == 0 { condition.broadcast() }
         let report = progressIfDue(force: outstanding == 0)
-        lock.unlock()
-        for waiter in toResume { waiter.resume(returning: nil) }
+        condition.unlock()
         if let report { progressHandler?(report) }
     }
 
     /// Returns true if this inode was already counted (i.e. this is a duplicate hard link).
     func markHardLinkSeen(device: UInt64, inode: UInt64) -> Bool {
-        lock.lock(); defer { lock.unlock() }
+        condition.lock(); defer { condition.unlock() }
         let (inserted, _) = hardLinks.insert(InodeKey(device: device, inode: inode))
         return !inserted
     }
 
     func noteUnreadable(path: String, permission: Bool) {
-        lock.lock(); defer { lock.unlock() }
+        condition.lock(); defer { condition.unlock() }
         progress.unreadableItems += 1
         if permission { permissionDeniedCount += 1 }
         if unreadablePaths.count < Self.maxRecordedUnreadablePaths {
@@ -320,28 +355,34 @@ final class ScanState: @unchecked Sendable {
     }
 
     func noteEntries(files: Int, logical: Int64, allocated: Int64) {
-        lock.lock()
+        condition.lock()
         progress.filesScanned += files
         progress.logicalBytes += logical
         progress.allocatedBytes += allocated
-        lock.unlock()
+        // Report as soon as the first entries are counted, so the UI shows items and bytes
+        // right away even when listing one directory takes a long time.
+        let firstItems = !reportedItems && (progress.filesScanned > 0 || progress.logicalBytes > 0 || progress.allocatedBytes > 0)
+        if firstItems { reportedItems = true }
+        let report = progressIfDue(force: firstItems)
+        condition.unlock()
+        if let report { progressHandler?(report) }
     }
 
     func noteDirectoryScanned(path: String) {
-        lock.lock()
+        condition.lock()
         progress.directoriesScanned += 1
         progress.currentPath = path
         let report = progressIfDue(force: false)
-        lock.unlock()
+        condition.unlock()
         if let report { progressHandler?(report) }
     }
 
     func snapshotProgress() -> ScanProgress {
-        lock.lock(); defer { lock.unlock() }
+        condition.lock(); defer { condition.unlock() }
         return progress
     }
 
-    /// Caller holds `lock`.
+    /// Caller holds `condition`.
     private func progressIfDue(force: Bool) -> ScanProgress? {
         guard progressHandler != nil else { return nil }
         let now = Date()
