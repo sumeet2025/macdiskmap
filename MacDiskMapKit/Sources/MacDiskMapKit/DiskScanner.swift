@@ -166,6 +166,9 @@ public struct DiskScanner: Sendable {
         if state.isCancelled { throw CancellationError() }
     }
 
+    /// How many directory entries to list between mid-directory progress flushes.
+    static let progressFlushInterval = 256
+
     /// Lists one directory and creates nodes for its entries. Subdirectories are queued for workers.
     static func scanDirectory(_ directory: FileNode, state: ScanState) throws {
         if state.isCancelled { throw CancellationError() }
@@ -188,8 +191,21 @@ public struct DiskScanner: Sendable {
         var unreadable: [(String, Bool)] = []
         var subdirectories: [FileNode] = []
 
+        var entriesSeen = 0
         for name in names {
-            if state.isCancelled { throw CancellationError() }
+            entriesSeen += 1
+            // Checking cancellation takes the shared lock, so only check every 64 entries.
+            if entriesSeen % 64 == 1, state.isCancelled { throw CancellationError() }
+
+            // Report partway through a very large flat folder (for example a phone backup's
+            // thumbnail cache on a slow external drive), so the counters keep climbing
+            // instead of freezing until the whole folder has been listed.
+            if entriesSeen % Self.progressFlushInterval == 0 {
+                state.noteEntries(files: files, logical: logical, allocated: allocated, currentPath: path)
+                files = 0
+                logical = 0
+                allocated = 0
+            }
             if state.options.ignore.matches(name) { continue }
             let childURL = directory.url.appendingPathComponent(name)
             let childPath = childURL.path
@@ -354,11 +370,14 @@ final class ScanState: @unchecked Sendable {
         }
     }
 
-    func noteEntries(files: Int, logical: Int64, allocated: Int64) {
+    /// Adds counted entries to the progress. When `currentPath` is given (a mid-directory
+    /// flush), it becomes the path shown as being scanned, without counting a directory.
+    func noteEntries(files: Int, logical: Int64, allocated: Int64, currentPath: String? = nil) {
         condition.lock()
         progress.filesScanned += files
         progress.logicalBytes += logical
         progress.allocatedBytes += allocated
+        if let currentPath { progress.currentPath = currentPath }
         // Report as soon as the first entries are counted, so the UI shows items and bytes
         // right away even when listing one directory takes a long time.
         let firstItems = !reportedItems && (progress.filesScanned > 0 || progress.logicalBytes > 0 || progress.allocatedBytes > 0)

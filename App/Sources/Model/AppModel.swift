@@ -191,6 +191,7 @@ final class AppModel: ObservableObject {
     var phase: ScanPhase { currentSession?.phase ?? .idle }
     var result: ScanResult? { currentSession?.result }
     var progress: ScanProgress { currentSession?.progress ?? ScanProgress() }
+    var scanStartedAt: Date? { currentSession?.scanStartedAt }
 
     /// The mounted volume that contains the current scan root (longest matching mount path).
     var currentVolume: VolumeInfo? {
@@ -317,6 +318,7 @@ final class AppModel: ObservableObject {
         session.generation += 1
         let generation = session.generation
         session.progress = ScanProgress()
+        session.scanStartedAt = Date()
         session.phase = .scanning
 
         let sort = self.sort

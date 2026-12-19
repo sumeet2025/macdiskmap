@@ -18,6 +18,8 @@ final class ScanSession: ObservableObject, Identifiable {
     @Published var progress = ScanProgress()
     /// When the last completed scan finished.
     @Published var scannedAt: Date?
+    /// When the current (or most recent) scan of this session started, for the elapsed timer.
+    @Published var scanStartedAt: Date?
 
     /// The folder whose children the treemap shows.
     @Published var focusID: String?

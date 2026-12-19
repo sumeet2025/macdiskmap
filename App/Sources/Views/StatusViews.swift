@@ -44,8 +44,17 @@ struct ScanProgressOverlay: View {
                 .font(.headline)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Text("\(model.progress.itemsScanned.formatted()) items · \(SizeFormatter.string(model.progress.allocatedBytes))")
-                .monospacedDigit()
+            HStack(spacing: 6) {
+                Text("\(model.progress.itemsScanned.formatted()) items · \(SizeFormatter.string(model.progress.allocatedBytes))")
+                if let startedAt = model.scanStartedAt {
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    ScanElapsedText(startedAt: startedAt)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
             Text(model.progress.currentPath)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -180,6 +189,32 @@ struct WelcomeView: View {
     }
 }
 
+/// "Elapsed 0:14" (or "Elapsed 1:05:12"), refreshed once a second while a scan runs.
+struct ScanElapsedText: View {
+    let startedAt: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+            Text("Elapsed \(ScanElapsedFormatter.string(context.date.timeIntervalSince(startedAt)))")
+                .monospacedDigit()
+        }
+    }
+}
+
+/// Formats an elapsed time as m:ss, or h:mm:ss once it passes an hour.
+enum ScanElapsedFormatter {
+    static func string(_ interval: TimeInterval) -> String {
+        let total = max(0, Int(interval.rounded(.down)))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+}
+
 /// Thin progress strip shown while rescanning, above the previous results.
 struct ScanProgressStrip: View {
     @EnvironmentObject private var model: AppModel
@@ -194,6 +229,11 @@ struct ScanProgressStrip: View {
             Text("\(model.progress.itemsScanned.formatted()) items · \(SizeFormatter.string(model.progress.allocatedBytes))")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+            if let startedAt = model.scanStartedAt {
+                ScanElapsedText(startedAt: startedAt)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button("Cancel") { model.cancelScan() }
                 .controlSize(.small)
