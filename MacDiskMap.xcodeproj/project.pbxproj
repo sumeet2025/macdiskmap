@@ -38,6 +38,7 @@
 		E10E8B84B617C0E4C42505ED /* VaultStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A295B067CF700835DF66CC0 /* VaultStore.swift */; };
 		E3917E1183FC9A33D33779BE /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B87606CA8908243509AAAA71 /* CompareView.swift */; };
 		E5940EE91F59207F5EC0991B /* SafetyAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB743BEC802DA84556DD271C /* SafetyAppearance.swift */; };
+		F69662BCBC82D18FE6E5F4C4 /* ReclaimViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90C5670F1F9A7C7329D41A5 /* ReclaimViews.swift */; };
 		F9AC308E21C5CEC181928621 /* ScanSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */; };
 		FE76A063EC75A0E9C59A6EA3 /* VaultView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7193E81A6EF68614FFF2DC90 /* VaultView.swift */; };
 /* End PBXBuildFile section */
@@ -79,6 +80,7 @@
 		E58D4E46B8310073EC3A554C /* IgnorePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IgnorePreferences.swift; sourceTree = "<group>"; };
 		EE1BED5EE8DBB4E7E7DCFFAF /* IOSViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSViews.swift; sourceTree = "<group>"; };
 		F18575AC88CF2440DAD518F1 /* AndroidSidebarViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidSidebarViews.swift; sourceTree = "<group>"; };
+		F90C5670F1F9A7C7329D41A5 /* ReclaimViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReclaimViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -153,6 +155,7 @@
 				EE1BED5EE8DBB4E7E7DCFFAF /* IOSViews.swift */,
 				74D7AA02199016A6FB95FF8B /* OutlineView.swift */,
 				7A4CE35F7708C94EB01C1918 /* PhoneAppsView.swift */,
+				F90C5670F1F9A7C7329D41A5 /* ReclaimViews.swift */,
 				17D8682822C2FED4D3FD86C9 /* SafetyViews.swift */,
 				81AF950F899BC5036D6E883F /* SettingsView.swift */,
 				3D99D10AA23466D629C6B4F5 /* SidebarView.swift */,
@@ -304,6 +307,7 @@
 				3E36F4FA1DABFDCDB16EA4D0 /* OutlineView.swift in Sources */,
 				D23E5B8C1C66D913F5081A85 /* PhoneAppsView.swift in Sources */,
 				44FEC3DCF718B61276895E38 /* QRCode.swift in Sources */,
+				F69662BCBC82D18FE6E5F4C4 /* ReclaimViews.swift in Sources */,
 				E5940EE91F59207F5EC0991B /* SafetyAppearance.swift in Sources */,
 				CC32C6AB407E58C43CA015E8 /* SafetyViews.swift in Sources */,
 				F9AC308E21C5CEC181928621 /* ScanSession.swift in Sources */,

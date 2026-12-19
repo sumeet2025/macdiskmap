@@ -89,13 +89,51 @@ public final class SafetyClassifier: @unchecked Sendable {
     public let rules: [SafetyRule]
     public let homeDirectory: String
 
-    private struct Compiled {
+    private struct OrderedRule {
         let rule: SafetyRule
-        let components: [String] // expanded path components, or one name for `.name`
-        let hasWildcard: Bool
+        let order: Int
     }
 
-    private let compiled: [Compiled]
+    private final class TrieNode {
+        var children: [String: TrieNode] = [:]
+        var exactRule: OrderedRule?
+        var treeRule: OrderedRule?
+    }
+
+    private struct WildcardPathRule {
+        let rule: SafetyRule
+        let order: Int
+        let components: [String]
+        let componentPatterns: [[Character]?] // non-nil when that component has a wildcard
+    }
+
+    private struct SuffixNameRule {
+        let suffix: String
+        let rule: SafetyRule
+        let order: Int
+    }
+
+    private struct GlobNameRule {
+        let pattern: [Character]
+        let rule: SafetyRule
+        let order: Int
+    }
+
+    private struct ProtectedPath {
+        let rule: SafetyRule
+        let components: [String]
+        let inner: String
+    }
+
+    private let trieRoot = TrieNode()
+    private let wildcardPathRules: [WildcardPathRule]
+    private let exactNameRules: [String: OrderedRule]
+    private let extensionNameRules: [String: OrderedRule]
+    private let suffixNameRules: [SuffixNameRule]
+    private let globNameRules: [GlobNameRule]
+    private let hasLockedNameRule: Bool
+    private let protectedPaths: [ProtectedPath]
+
     private let lock = NSLock()
     private var cache: [String: SafetyVerdict] = [:]
 
@@ -103,15 +141,105 @@ public final class SafetyClassifier: @unchecked Sendable {
         self.rules = rules
         let home = SafetyClassifier.clean(homeDirectory)
         self.homeDirectory = home
-        compiled = rules.map { rule in
+
+        var wildcardPaths: [WildcardPathRule] = []
+        var exactNames: [String: OrderedRule] = [:]
+        var extNames: [String: OrderedRule] = [:]
+        var suffixNames: [SuffixNameRule] = []
+        var globNames: [GlobNameRule] = []
+        var lockedName = false
+        var protectedList: [ProtectedPath] = []
+
+        for (order, rule) in rules.enumerated() {
+            let candidate = OrderedRule(rule: rule, order: order)
             if rule.scope == .name {
-                return Compiled(rule: rule, components: [rule.pattern], hasWildcard: SafetyClassifier.hasWildcard(rule.pattern))
+                if rule.locked { lockedName = true }
+                let lower = SafetyClassifier.fastLowercased(rule.pattern)
+                if !SafetyClassifier.hasWildcard(lower) {
+                    if let existing = exactNames[lower] {
+                        if SafetyClassifier.isBetterSameDepth(candidate, than: existing) {
+                            exactNames[lower] = candidate
+                        }
+                    } else {
+                        exactNames[lower] = candidate
+                    }
+                } else if lower.hasPrefix("*") {
+                    let rest = String(lower.dropFirst())
+                    if !SafetyClassifier.hasWildcard(rest) {
+                        if rest.hasPrefix("."), rest.count > 1, !rest.dropFirst().contains(".") {
+                            let ext = String(rest.dropFirst())
+                            if let existing = extNames[ext] {
+                                if SafetyClassifier.isBetterSameDepth(candidate, than: existing) {
+                                    extNames[ext] = candidate
+                                }
+                            } else {
+                                extNames[ext] = candidate
+                            }
+                        } else {
+                            suffixNames.append(SuffixNameRule(suffix: rest, rule: rule, order: order))
+                        }
+                    } else {
+                        globNames.append(GlobNameRule(pattern: Array(lower), rule: rule, order: order))
+                    }
+                } else {
+                    globNames.append(GlobNameRule(pattern: Array(lower), rule: rule, order: order))
+                }
+                continue
             }
+
             var path = rule.pattern
             if path == "~" { path = home } else if path.hasPrefix("~/") { path = home + path.dropFirst(1) }
-            let parts = SafetyClassifier.components(SafetyClassifier.clean(path))
-            return Compiled(rule: rule, components: parts, hasWildcard: parts.contains(where: SafetyClassifier.hasWildcard))
+            let rawParts = SafetyClassifier.components(SafetyClassifier.clean(path))
+            let lowerParts = rawParts.map(SafetyClassifier.fastLowercased)
+            let hasWild = lowerParts.contains(where: SafetyClassifier.hasWildcard)
+
+            if rule.level == .protected && !hasWild {
+                protectedList.append(ProtectedPath(rule: rule,
+                                                   components: rawParts,
+                                                   inner: "/" + rawParts.joined(separator: "/")))
+            }
+
+            if hasWild {
+                let patterns = lowerParts.map { SafetyClassifier.hasWildcard($0) ? Array($0) : nil }
+                wildcardPaths.append(WildcardPathRule(rule: rule, order: order, components: lowerParts, componentPatterns: patterns))
+            } else {
+                var node = trieRoot
+                for part in lowerParts {
+                    if let next = node.children[part] {
+                        node = next
+                    } else {
+                        let next = TrieNode()
+                        node.children[part] = next
+                        node = next
+                    }
+                }
+                if rule.scope == .exact {
+                    if let existing = node.exactRule {
+                        if SafetyClassifier.isBetterSameDepth(candidate, than: existing) {
+                            node.exactRule = candidate
+                        }
+                    } else {
+                        node.exactRule = candidate
+                    }
+                } else {
+                    if let existing = node.treeRule {
+                        if SafetyClassifier.isBetterSameDepth(candidate, than: existing) {
+                            node.treeRule = candidate
+                        }
+                    } else {
+                        node.treeRule = candidate
+                    }
+                }
+            }
         }
+
+        self.wildcardPathRules = wildcardPaths
+        self.exactNameRules = exactNames
+        self.extensionNameRules = extNames
+        self.suffixNameRules = suffixNames
+        self.globNameRules = globNames
+        self.hasLockedNameRule = lockedName
+        self.protectedPaths = protectedList
     }
 
     /// Reads rules from JSON: an array of `{pattern, scope, level, why, locked?}`.
@@ -122,31 +250,104 @@ public final class SafetyClassifier: @unchecked Sendable {
 
     /// The verdict for an absolute path. Among matching rules a locked one wins, then the one
     /// matching deepest in the path, then the riskier one.
-    public func classify(_ path: String) -> SafetyVerdict {
-        let path = SafetyClassifier.clean(path)
-        lock.lock()
-        if let hit = cache[path] { lock.unlock(); return hit }
-        lock.unlock()
+    /// `remember: false` skips the cache, for one-off sweeps over many files.
+    public func classify(_ path: String, remember: Bool = true) -> SafetyVerdict {
+        let cleaned = SafetyClassifier.clean(path)
+        if remember {
+            lock.lock()
+            if let hit = cache[cleaned] { lock.unlock(); return hit }
+            lock.unlock()
+        }
 
-        let parts = SafetyClassifier.components(path)
-        var best: (rule: SafetyRule, depth: Int)?
-        for entry in compiled {
-            guard let depth = matchDepth(entry, parts) else { continue }
+        let lower = SafetyClassifier.fastLowercased(cleaned)
+        let parts = lower.split(separator: "/", omittingEmptySubsequences: true)
+
+        var best: (rule: SafetyRule, depth: Int, order: Int)?
+        @inline(__always)
+        func consider(_ rule: SafetyRule, depth: Int, order: Int) {
             if let current = best {
-                if current.rule.locked && !entry.rule.locked { continue }
-                if entry.rule.locked && !current.rule.locked { best = (entry.rule, depth); continue }
-                if depth > current.depth || (depth == current.depth && entry.rule.level > current.rule.level) {
-                    best = (entry.rule, depth)
+                if current.rule.locked && !rule.locked { return }
+                if rule.locked && !current.rule.locked {
+                    best = (rule, depth, order)
+                    return
+                }
+                if depth > current.depth
+                    || (depth == current.depth && (rule.level > current.rule.level
+                        || (rule.level == current.rule.level && order < current.order))) {
+                    best = (rule, depth, order)
                 }
             } else {
-                best = (entry.rule, depth)
+                best = (rule, depth, order)
             }
         }
+
+        // 1. Non-wildcard .exact and .tree rules via prefix trie: O(depth).
+        var node = trieRoot
+        if let r = node.treeRule { consider(r.rule, depth: 0, order: r.order) }
+        if parts.isEmpty, let r = node.exactRule { consider(r.rule, depth: 0, order: r.order) }
+        for index in 0..<parts.count {
+            guard let next = node.children[String(parts[index])] else { break }
+            node = next
+            let depth = index + 1
+            if let r = node.treeRule { consider(r.rule, depth: depth, order: r.order) }
+            if depth == parts.count, let r = node.exactRule { consider(r.rule, depth: depth, order: r.order) }
+        }
+
+        // 2. Wildcard .exact and .tree rules (e.g. /Volumes/*).
+        for entry in wildcardPathRules {
+            let count = entry.components.count
+            if entry.rule.scope == .exact ? parts.count != count : parts.count < count { continue }
+            var matched = true
+            for index in 0..<count {
+                if let pat = entry.componentPatterns[index] {
+                    if !SafetyClassifier.globLowerChars(pat, parts[index]) { matched = false; break }
+                } else if parts[index] != entry.components[index] {
+                    matched = false; break
+                }
+            }
+            if matched { consider(entry.rule, depth: count, order: entry.order) }
+        }
+
+        // 3. .name rules, walking deepest component first.
+        if !parts.isEmpty && (!exactNameRules.isEmpty || !extensionNameRules.isEmpty || !suffixNameRules.isEmpty || !globNameRules.isEmpty) {
+            for index in stride(from: parts.count - 1, through: 0, by: -1) {
+                let depth = index + 1
+                if let current = best {
+                    if current.rule.locked && (current.depth > depth || !hasLockedNameRule) { break }
+                    if !hasLockedNameRule && current.depth > depth { break }
+                }
+                let part = parts[index]
+                if !exactNameRules.isEmpty, let hit = exactNameRules[String(part)] {
+                    consider(hit.rule, depth: depth, order: hit.order)
+                }
+                if !extensionNameRules.isEmpty, let dot = part.utf8.lastIndex(of: 0x2E) {
+                    let afterDot = part.utf8.index(after: dot)
+                    if afterDot < part.utf8.endIndex {
+                        let ext = String(part[afterDot...])
+                        if let hit = extensionNameRules[ext] {
+                            consider(hit.rule, depth: depth, order: hit.order)
+                        }
+                    }
+                }
+                if !suffixNameRules.isEmpty {
+                    for entry in suffixNameRules where part.hasSuffix(entry.suffix) {
+                        consider(entry.rule, depth: depth, order: entry.order)
+                    }
+                }
+                if !globNameRules.isEmpty {
+                    for entry in globNameRules where SafetyClassifier.globLowerChars(entry.pattern, part) {
+                        consider(entry.rule, depth: depth, order: entry.order)
+                    }
+                }
+            }
+        }
+
         let verdict = best.map { SafetyVerdict(level: $0.rule.level, why: $0.rule.why, rule: $0.rule) } ?? .unknown
+        guard remember else { return verdict }
 
         lock.lock()
         if cache.count > 50_000 { cache.removeAll(keepingCapacity: true) }
-        cache[path] = verdict
+        cache[cleaned] = verdict
         lock.unlock()
         return verdict
     }
@@ -157,41 +358,27 @@ public final class SafetyClassifier: @unchecked Sendable {
         let own = classify(path)
         if own.level == .protected { return own }
         let parts = SafetyClassifier.components(SafetyClassifier.clean(path))
-        for entry in compiled where entry.rule.level == .protected && entry.rule.scope != .name && !entry.hasWildcard {
+        for entry in protectedPaths {
             if entry.components.count > parts.count, Array(entry.components.prefix(parts.count)) == parts {
-                let inner = "/" + entry.components.joined(separator: "/")
                 return SafetyVerdict(level: .protected,
-                                     why: "It contains \(inner). \(entry.rule.why)",
+                                     why: "It contains \(entry.inner). \(entry.rule.why)",
                                      rule: entry.rule)
             }
         }
         return own
     }
 
-    /// The deepest component index (1-based) at which `entry` matches, or nil.
-    private func matchDepth(_ entry: Compiled, _ parts: [String]) -> Int? {
-        switch entry.rule.scope {
-        case .name:
-            let pattern = entry.components[0]
-            // The deepest component with this name decides, so "node_modules" inside "node_modules" counts once.
-            for index in stride(from: parts.count - 1, through: 0, by: -1)
-            where SafetyClassifier.glob(pattern, parts[index]) {
-                return index + 1
-            }
-            return nil
-        case .exact, .tree:
-            let rule = entry.components
-            if entry.rule.scope == .exact ? parts.count != rule.count : parts.count < rule.count { return nil }
-            for (index, piece) in rule.enumerated() where !SafetyClassifier.glob(piece, parts[index]) {
-                return nil
-            }
-            return rule.count
-        }
-    }
-
     // MARK: Helpers
 
+    private static func isBetterSameDepth(_ candidate: OrderedRule, than current: OrderedRule) -> Bool {
+        if current.rule.locked && !candidate.rule.locked { return false }
+        if candidate.rule.locked && !current.rule.locked { return true }
+        if candidate.rule.level != current.rule.level { return candidate.rule.level > current.rule.level }
+        return candidate.order < current.order
+    }
+
     static func clean(_ path: String) -> String {
+        guard path.count > 1, path.utf8.last == 0x2F else { return path }
         var out = path
         while out.count > 1 && out.hasSuffix("/") { out.removeLast() }
         return out
@@ -201,12 +388,34 @@ public final class SafetyClassifier: @unchecked Sendable {
         path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
     }
 
+    static func fastLowercased(_ s: String) -> String {
+        let utf8 = s.utf8
+        var hasUpper = false
+        for b in utf8 {
+            if b >= 128 { return s.lowercased() }
+            if b >= 65 && b <= 90 { hasUpper = true }
+        }
+        guard hasUpper else { return s }
+        var bytes = Array(utf8)
+        for i in bytes.indices {
+            let b = bytes[i]
+            if b >= 65 && b <= 90 { bytes[i] = b &+ 32 }
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
     static func hasWildcard(_ s: String) -> Bool { s.contains("*") || s.contains("?") }
 
     /// `*` matches any run of characters, `?` one character. Case-insensitive, like APFS by default.
     static func glob(_ pattern: String, _ text: String) -> Bool {
-        if !hasWildcard(pattern) { return pattern.caseInsensitiveCompare(text) == .orderedSame }
-        let p = Array(pattern.lowercased()), t = Array(text.lowercased())
+        let p = fastLowercased(pattern)
+        let t = fastLowercased(text)
+        if !hasWildcard(p) { return p == t }
+        return globLowerChars(Array(p), t[...])
+    }
+
+    private static func globLowerChars(_ p: [Character], _ text: Substring) -> Bool {
+        let t = Array(text)
         var pi = 0, ti = 0, star = -1, mark = 0
         while ti < t.count {
             if pi < p.count && (p[pi] == "?" || p[pi] == t[ti]) {
