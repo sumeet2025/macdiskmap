@@ -75,3 +75,50 @@ final class ReclaimEstimatorTests: XCTestCase {
                        classifier.classify("/Users/sam/Library/Caches/x"))
     }
 }
+
+extension ReclaimEstimatorTests {
+    /// Builds a tree with absolute paths such as "/", like a scan of the startup disk.
+    static func startupDiskTree() -> FileNode {
+        func dir(_ path: String) -> FileNode {
+            FileNode(url: URL(fileURLWithPath: path), name: (path as NSString).lastPathComponent, kind: .directory, deviceID: 1, inode: 0)
+        }
+        func file(_ path: String, _ size: Int64) -> FileNode {
+            let node = FileNode(url: URL(fileURLWithPath: path), name: (path as NSString).lastPathComponent, kind: .file, deviceID: 1, inode: 0)
+            node.ownLogicalSize = size
+            node.ownAllocatedSize = size
+            return node
+        }
+        let root = dir("/")
+        let users = dir("/Users"), me = dir("/Users/me"), userLibrary = dir("/Users/me/Library")
+        let userCaches = dir("/Users/me/Library/Caches")
+        userCaches.append(child: file("/Users/me/Library/Caches/foo", 3000))
+        userLibrary.append(child: userCaches)
+        me.append(child: userLibrary)
+        users.append(child: me)
+        let system = dir("/System"), systemLibrary = dir("/System/Library"), systemCaches = dir("/System/Library/Caches")
+        systemCaches.append(child: file("/System/Library/Caches/bar", 5000))
+        systemLibrary.append(child: systemCaches)
+        system.append(child: systemLibrary)
+        root.append(child: users)
+        root.append(child: system)
+        root.aggregate()
+        return root
+    }
+
+    func testScanningStartupDiskStillFindsSafeItems() throws {
+        let root = ReclaimEstimatorTests.startupDiskTree()
+        let classifier = SafetyClassifier(homeDirectory: "/Users/me")
+        XCTAssertEqual(classifier.classify("/").rule?.locked, true)
+        let items = try XCTUnwrap(ReclaimEstimator.safeItems(in: root, classifier: classifier, mode: .logical))
+        // "/" itself is protected, but caches under /Users are still found; nothing under /System is offered.
+        XCTAssertEqual(items.map(\.path), ["/Users/me/Library/Caches"])
+        XCTAssertEqual(items.map(\.size), [3000])
+    }
+
+    func testScanningSystemFolderOffersNothing() throws {
+        let root = ReclaimEstimatorTests.startupDiskTree()
+        let system = try XCTUnwrap(root.children.first { $0.name == "System" })
+        let items = try XCTUnwrap(ReclaimEstimator.safeItems(in: system, classifier: SafetyClassifier(homeDirectory: "/Users/me"), mode: .logical))
+        XCTAssertTrue(items.isEmpty)
+    }
+}

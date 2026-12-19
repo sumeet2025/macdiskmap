@@ -49,8 +49,9 @@ public enum ReclaimEstimator {
             case .safe:
                 let size = node.size(mode)
                 if size > 0 { items.append(ReclaimItem(path: node.url.path, size: size, why: verdict.why)) }
-            case .protected where verdict.rule?.locked == true:
+            case .protected where verdict.rule?.locked == true && verdict.rule?.scope == .tree:
                 continue // nothing under /System and friends can be green
+            // "/" is locked but only the folder itself (.exact), so its children are still checked.
             default:
                 if node.isDirectory { stack.append(contentsOf: node.children) }
             }
