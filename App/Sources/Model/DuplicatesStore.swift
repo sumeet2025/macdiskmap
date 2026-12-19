@@ -3,6 +3,37 @@ import SwiftUI
 import AppKit
 import MacDiskMapKit
 
+/// Which folders of a scan the duplicate search looks in.
+enum DuplicateScope: Hashable {
+    /// The folder the treemap is zoomed into.
+    case currentFolder
+    /// The user's home folder.
+    case home
+    /// Folders picked with Choose Folders… (paths).
+    case folders([String])
+    /// Everything in the scan.
+    case wholeScan
+}
+
+/// The minimum file size choices in the duplicate search.
+enum DuplicateMinimumSize: Int64, CaseIterable, Identifiable {
+    case all = 1
+    case kb100 = 102_400
+    case mb1 = 1_048_576
+    case mb10 = 10_485_760
+
+    var id: Int64 { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: return "All sizes"
+        case .kb100: return "100 KB"
+        case .mb1: return "1 MB"
+        case .mb10: return "10 MB"
+        }
+    }
+}
+
 /// Duplicate search for one scan: progress, results and which copies are picked for removal.
 @MainActor
 final class DuplicatesStore: ObservableObject {
@@ -11,6 +42,8 @@ final class DuplicatesStore: ObservableObject {
         case running(DuplicateProgress?)
         case finished
     }
+
+    static let commonFolderNames = ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music"]
 
     let sessionKey: String
     let rootName: String
@@ -23,6 +56,22 @@ final class DuplicatesStore: ObservableObject {
     @Published var keepRule: DuplicateKeepRule = .oldest
     /// Shown when a pick was refused, such as selecting every copy in a group.
     @Published var notice: String?
+
+    // MARK: Search options
+
+    @Published private(set) var scope: DuplicateScope = .wholeScan
+    @Published var minimumSize: DuplicateMinimumSize = .kb100
+    @Published var exclusions = DuplicateExclusions()
+    /// The filter the finished results were searched with.
+    @Published private(set) var searchedFilter: DuplicateFinder.Filter = .all
+    /// What the finished results cover, for the header.
+    @Published private(set) var searchedScopeTitle = ""
+    /// Folders the finished results were searched in.
+    @Published private(set) var searchedPaths: [String] = []
+
+    private var scanRoot: FileNode?
+    private var focusedFolder: FileNode?
+    private var scopeChosen = false
 
     private var cancel: TransferCancel?
     /// When the current (or last) search started.
@@ -52,19 +101,28 @@ final class DuplicatesStore: ObservableObject {
         return max(0, (endedAt ?? now).timeIntervalSince(startedAt))
     }
 
-    /// "Searching for duplicates…" with the elapsed time and, once it can be estimated,
-    /// the time left in the current step. For places that show the search in the background.
+    /// "Searching for duplicates… 0:18 · About 25s left". For places that show the search in the background.
     func runningStatus(at now: Date = Date()) -> String {
         var text = "Searching for duplicates… \(DuplicateTiming.elapsedString(elapsed(at: now)))"
+        if let scope = runningScopeTitle {
+            text += " in \(scope)"
+        }
         if let left = progress?.estimatedSecondsLeft(at: now) {
             text += " · \(DuplicateTiming.remainingString(left))"
         }
         return text
     }
 
+    private var runningScopeTitle: String?
+
     var hasResults: Bool {
         if case .finished = phase { return true }
         return false
+    }
+
+    /// True when the results only cover photos and videos, but All files is selected.
+    var resultsArePhotosOnly: Bool {
+        hasResults && searchedFilter == .photosAndVideos && filter == .all
     }
 
     /// Groups matching the filter, biggest waste first.
@@ -79,7 +137,116 @@ final class DuplicatesStore: ObservableObject {
 
     var selectedBytes: Int64 { DuplicateFinder.bytes(of: selected, in: report.groups) }
 
-    func start(root: FileNode) {
+    // MARK: Scope
+
+    /// The folder the treemap is zoomed into, if it's below the scan root and is a folder.
+    var currentFolder: FileNode? {
+        guard let scanRoot, let focusedFolder, focusedFolder.id != scanRoot.id else { return nil }
+        var node: FileNode? = focusedFolder
+        while let n = node, !n.isDirectory { node = n.parent }
+        guard let node, node.id != scanRoot.id else { return nil }
+        return node
+    }
+
+    var homeFolder: FileNode? {
+        guard let scanRoot else { return nil }
+        let home = (NSHomeDirectory() as NSString).standardizingPath
+        guard home.count > 1 else { return nil }
+        if scanRoot.id == home { return nil }
+        if let node = scanRoot.node(withID: home), node.isDirectory { return node }
+        return nil
+    }
+
+    /// Common folders in the home folder that are in this scan.
+    var commonFolders: [FileNode] {
+        guard let scanRoot else { return [] }
+        let home = homeFolder ?? (scanRoot.id == (NSHomeDirectory() as NSString).standardizingPath ? scanRoot : nil)
+        guard let home else { return [] }
+        return Self.commonFolderNames.compactMap { name in
+            home.children.first { $0.name == name && $0.isDirectory }
+        }
+    }
+
+    /// Updates the scan and focus. Until the user picks a scope, the default is the focused
+    /// folder when zoomed in, otherwise Home when the scan is the startup disk, otherwise the whole scan.
+    func updateContext(root: FileNode, focus: FileNode?) {
+        scanRoot = root
+        focusedFolder = focus
+        guard !scopeChosen else { return }
+        if currentFolder != nil {
+            scope = .currentFolder
+        } else if root.id == "/", homeFolder != nil {
+            scope = .home
+        } else {
+            scope = .wholeScan
+        }
+    }
+
+    func choose(scope newScope: DuplicateScope) {
+        scopeChosen = true
+        scope = newScope
+        notice = nil
+    }
+
+    /// Picks folders chosen in the open panel. Folders outside the scan are ignored, with a note.
+    func chooseFolders(_ urls: [URL]) {
+        guard let scanRoot else { return }
+        var paths: [String] = []
+        var outside: [String] = []
+        for url in urls {
+            let path = (url.path as NSString).standardizingPath
+            if let node = scanRoot.node(withID: path) ?? scanRoot.node(withID: url.path), node.isDirectory {
+                if !paths.contains(node.id) { paths.append(node.id) }
+            } else {
+                outside.append(url.lastPathComponent)
+            }
+        }
+        if !paths.isEmpty { choose(scope: .folders(paths)) }
+        if !outside.isEmpty {
+            notice = "\(outside.joined(separator: ", ")) \(outside.count == 1 ? "isn't" : "aren't") in this scan. Rescan a folder that contains \(outside.count == 1 ? "it" : "them") to search there."
+        }
+    }
+
+    /// The folders the current scope searches.
+    var scopeNodes: [FileNode] {
+        guard let scanRoot else { return [] }
+        switch scope {
+        case .currentFolder:
+            return [currentFolder ?? scanRoot]
+        case .home:
+            return [homeFolder ?? scanRoot]
+        case .folders(let paths):
+            let nodes = paths.compactMap { scanRoot.node(withID: $0) }
+            return nodes.isEmpty ? [scanRoot] : nodes
+        case .wholeScan:
+            return [scanRoot]
+        }
+    }
+
+    var scopeTitle: String { Self.title(for: scopeNodes, root: scanRoot) }
+
+    static func title(for nodes: [FileNode], root: FileNode?) -> String {
+        let home = (NSHomeDirectory() as NSString).standardizingPath
+        func name(_ node: FileNode) -> String {
+            if node.id == home { return "~" }
+            if let root, node.id == root.id { return displayName(root) }
+            return node.name
+        }
+        if nodes.isEmpty, let root { return displayName(root) }
+        return nodes.map(name).joined(separator: ", ")
+    }
+
+    static func displayName(_ root: FileNode) -> String {
+        if root.id == "/" { return "the whole startup disk (/)" }
+        return root.name.isEmpty ? root.id : root.name
+    }
+
+    // MARK: Searching
+
+    /// Starts a search of the current scope with the current options.
+    func start() {
+        guard scanRoot != nil else { return }
+        let roots = scopeNodes
         cancel?.set()
         let flag = TransferCancel()
         cancel = flag
@@ -87,19 +254,27 @@ final class DuplicatesStore: ObservableObject {
         startedAt = Date()
         endedAt = nil
         selected = []
-        notice = nil
+        if notice?.contains("isn't in this scan") != true && notice?.contains("aren't in this scan") != true { notice = nil }
+        let title = scopeTitle
+        runningScopeTitle = title
+        let searchFilter = filter
+        let finder = DuplicateFinder(filter: searchFilter, minimumSize: minimumSize.rawValue, exclusions: exclusions)
+        let classifier = SafetyClassifier()
+        let paths = roots.map(\.id)
         Task { @MainActor [weak self] in
             let result = await Task.detached(priority: .userInitiated) { () -> DuplicateReport in
-                var lastSent = Date.distantPast
-                return DuplicateFinder().find(in: root, progress: { progress in
-                    let now = Date()
-                    guard now.timeIntervalSince(lastSent) > 0.1 || progress.fraction >= 1 else { return }
-                    lastSent = now
+                let throttle = ProgressThrottle()
+                return finder.find(in: roots, progress: { progress in
+                    guard throttle.shouldSend(progress) else { return }
                     Task { @MainActor [weak self] in
                         guard let self, self.cancel === flag, self.isRunning else { return }
                         self.phase = .running(progress)
                     }
-                }, isCancelled: { flag.isSet })
+                }, isCancelled: { flag.isSet }, isProtected: { path in
+                    let verdict = classifier.classify(path)
+                    // Rules that only protect a folder itself (like /Users or the home folder) don't cover what's inside.
+                    return verdict.level == .protected && verdict.rule?.scope != .exact
+                })
             }.value
             guard let self, self.cancel === flag else { return }
             self.cancel = nil
@@ -108,6 +283,9 @@ final class DuplicatesStore: ObservableObject {
                 self.phase = .idle
             } else {
                 self.report = result
+                self.searchedFilter = searchFilter
+                self.searchedScopeTitle = title
+                self.searchedPaths = paths
                 self.phase = .finished
             }
         }
@@ -117,7 +295,7 @@ final class DuplicatesStore: ObservableObject {
         cancel?.set()
         cancel = nil
         if isRunning { endedAt = Date() }
-        phase = report.groups.isEmpty ? .idle : .finished
+        phase = searchedPaths.isEmpty ? .idle : .finished
     }
 
     /// Picks every copy but one in each visible group, never protected files.
@@ -152,5 +330,19 @@ final class DuplicatesStore: ObservableObject {
             return files.count > 1 ? DuplicateGroup(id: group.id, size: group.size, files: files) : nil
         }
         selected.subtract(paths)
+    }
+}
+
+/// Limits progress updates to about ten a second. Called from several hashing threads.
+private final class ProgressThrottle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lastSent = Date.distantPast
+
+    func shouldSend(_ progress: DuplicateProgress) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        let now = Date()
+        guard now.timeIntervalSince(lastSent) > 0.1 || progress.fraction >= 1 else { return false }
+        lastSent = now
+        return true
     }
 }

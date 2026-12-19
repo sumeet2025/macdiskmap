@@ -1525,8 +1525,9 @@ extension AppModel {
             }
         }
         detailMode = .duplicates(key)
+        store.updateContext(root: root, focus: session.focus)
         if !store.hasResults && !store.isRunning {
-            store.start(root: root)
+            store.start()
         }
     }
 
@@ -1546,14 +1547,17 @@ extension AppModel {
                 Task { @MainActor in model?.objectWillChange.send() }
             }
         }
+        store.updateContext(root: root, focus: session.focus)
         if !store.hasResults && !store.isRunning {
-            store.start(root: root)
+            store.start()
         }
     }
 
+    /// Search Again: searches the chosen scope and options in the scan already in memory.
     func rescanDuplicates() {
-        guard let store = currentDuplicates, let root = sessions[store.sessionKey]?.root else { return }
-        store.start(root: root)
+        guard let store = currentDuplicates, let session = sessions[store.sessionKey], let root = session.root else { return }
+        store.updateContext(root: root, focus: session.focus)
+        store.start()
     }
 
     func closeDuplicates() {

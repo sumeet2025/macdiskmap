@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Dispatch)
+import Dispatch
+#endif
 
 /// One copy of a duplicated file.
 public struct DuplicateFile: Hashable, Sendable, Identifiable {
@@ -112,8 +115,34 @@ public enum DuplicateKeepRule: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+/// Folders the duplicate search can leave out. All are left out by default, because they hold
+/// huge numbers of files that are rarely worth comparing and make a search of "/" take hours.
+public struct DuplicateExclusions: Hashable, Sendable {
+    /// macOS itself and protected places: /System, /usr, /bin, /sbin, /Library, /private,
+    /// /Applications, /opt, /Volumes, ~/Library, plus anything a protected safety rule covers
+    /// as a whole (such as Keychains or a Photos library). /Users and home folders are kept.
+    public var systemAndProtected: Bool
+    /// App bundles and other packages, such as .app, .framework, .photoslibrary or .xcodeproj.
+    public var appBundles: Bool
+    /// Developer and cache folders, such as .git, node_modules, DerivedData, .build or Caches.
+    public var developerAndCaches: Bool
+
+    public init(systemAndProtected: Bool = true, appBundles: Bool = true, developerAndCaches: Bool = true) {
+        self.systemAndProtected = systemAndProtected
+        self.appBundles = appBundles
+        self.developerAndCaches = developerAndCaches
+    }
+
+    public static let none = DuplicateExclusions(systemAndProtected: false, appBundles: false, developerAndCaches: false)
+
+    public var excludedCount: Int {
+        [systemAndProtected, appBundles, developerAndCaches].filter { $0 }.count
+    }
+}
+
 /// Finds files with the same contents in a scanned tree: same size, then the same first and last
 /// 64 KB, then the same SHA-256. Skips empty files, symlinks and extra hard links to one inode.
+/// The hashing steps run on several threads at once.
 public struct DuplicateFinder: Sendable {
     public enum Filter: String, CaseIterable, Sendable { case all, photosAndVideos }
 
@@ -122,11 +151,28 @@ public struct DuplicateFinder: Sendable {
     public var minimumSize: Int64
     /// Bytes read from each end for the quick check.
     public var edgeBytes: Int
+    public var exclusions: DuplicateExclusions
+    /// The home folder, for the ~/Library exclusion.
+    public var homeDirectory: String
+    /// How many files are hashed at the same time.
+    public var workerCount: Int
 
-    public init(filter: Filter = .all, minimumSize: Int64 = 1, edgeBytes: Int = 64 * 1024) {
+    public init(filter: Filter = .all, minimumSize: Int64 = DuplicateFinder.defaultMinimumSize, edgeBytes: Int = 64 * 1024,
+                exclusions: DuplicateExclusions = DuplicateExclusions(), homeDirectory: String = NSHomeDirectory(),
+                workerCount: Int = DuplicateFinder.defaultWorkerCount) {
         self.filter = filter
         self.minimumSize = max(1, minimumSize)
         self.edgeBytes = edgeBytes
+        self.exclusions = exclusions
+        self.homeDirectory = DuplicateFinder.clean(homeDirectory)
+        self.workerCount = max(1, workerCount)
+    }
+
+    /// 100 KB: smaller files rarely free useful space, and there are huge numbers of them.
+    public static let defaultMinimumSize: Int64 = 100 * 1024
+
+    public static var defaultWorkerCount: Int {
+        min(8, max(2, ProcessInfo.processInfo.activeProcessorCount))
     }
 
     public static let mediaExtensions: Set<String> = [
@@ -134,63 +180,109 @@ public struct DuplicateFinder: Sendable {
         "mov", "mp4", "m4v", "avi", "mkv", "hevc", "3gp", "mts", "m2ts", "webm",
     ]
 
+    public static let bundleExtensions: Set<String> = [
+        "app", "framework", "bundle", "kext", "plugin", "xpc", "appex", "xcodeproj", "xcworkspace", "playground",
+        "photoslibrary", "photolibrary", "musiclibrary", "tvlibrary", "fcpbundle", "rtfd", "pages", "numbers", "key",
+    ]
+
+    public static let developerAndCacheNames: Set<String> = [
+        ".git", ".hg", ".svn", "node_modules", "DerivedData", ".build", "Pods", ".venv", "venv", "__pycache__",
+        ".gradle", ".cargo", "target", "Caches", "Cache", ".cache", "CachedData",
+    ]
+
+    /// Top-level system folders skipped when "system and protected" is on.
+    static let systemFolders = ["/System", "/usr", "/bin", "/sbin", "/Library", "/private", "/Applications", "/opt", "/Volumes"]
+    /// Where the Data volume appears. On a startup disk scan its firmlink twins are skipped by the
+    /// scanner, but when /System is scanned directly, user files can live here, so it is searched.
+    static let dataVolume = "/System/Volumes/Data"
+
     /// Searches the files under `root`. `isCancelled` is checked between files and while reading.
     public func find(in root: FileNode,
                      progress: ((DuplicateProgress) -> Void)? = nil,
-                     isCancelled: () -> Bool = { false }) -> DuplicateReport {
+                     isCancelled: @escaping () -> Bool = { false },
+                     isProtected: ((String) -> Bool)? = nil) -> DuplicateReport {
+        find(in: [root], progress: progress, isCancelled: isCancelled, isProtected: isProtected)
+    }
+
+    /// Searches the files under one or more folders of the same scan. A folder inside another
+    /// chosen folder is searched only once. `isProtected` says whether a path is covered as a
+    /// whole by a protected safety rule; it is only used when `exclusions.systemAndProtected` is on.
+    public func find(in roots: [FileNode],
+                     progress: ((DuplicateProgress) -> Void)? = nil,
+                     isCancelled: @escaping () -> Bool = { false },
+                     isProtected: ((String) -> Bool)? = nil) -> DuplicateReport {
         var report = DuplicateReport()
+        let topRoots = DuplicateFinder.withoutNested(roots)
 
         // 1. Candidates by size, one name per inode.
         var phaseStart = Date()
         progress?(DuplicateProgress(phase: .grouping, done: 0, total: 0, phaseStartedAt: phaseStart))
         var bySize: [Int64: [FileNode]] = [:]
         var seenInodes = Set<InodeKey>()
-        var stack = [root]
-        while let node = stack.popLast() {
+        var stack: [(node: FileNode, isRoot: Bool)] = topRoots.map { ($0, true) }
+        while let (node, isRoot) = stack.popLast() {
             if isCancelled() { report.cancelled = true; return report }
             switch node.kind {
             case .directory:
-                stack.append(contentsOf: node.children)
+                // A folder the user picked is always searched, even if it would normally be left out.
+                if !isRoot && skipsDirectory(node, isProtected: isProtected) { continue }
+                for child in node.children { stack.append((child, false)) }
             case .file:
                 guard !node.isDuplicateHardLink, node.logicalSize >= minimumSize, node.url.isFileURL else { continue }
                 if filter == .photosAndVideos && !DuplicateFinder.mediaExtensions.contains(node.url.pathExtension.lowercased()) { continue }
+                if exclusions.systemAndProtected, let isProtected, isProtected(node.url.path) { continue }
                 guard seenInodes.insert(InodeKey(device: node.deviceID, inode: node.inode)).inserted else { continue }
                 bySize[node.logicalSize, default: []].append(node)
             case .symbolicLink, .other:
                 continue
             }
         }
-        let sized = bySize.values.filter { $0.count > 1 }
+        let sized = bySize.values.filter { $0.count > 1 }.map { $0.sorted { $0.url.path < $1.url.path } }
         report.filesChecked = sized.reduce(0) { $0 + $1.count }
 
-        // 2. Same first and last bytes.
-        var partialGroups: [[FileNode]] = []
-        var done = 0
+        // 2. Same first and last bytes, several files at a time.
         let partialTotal = report.filesChecked
         let edge = Int64(edgeBytes)
-        func edgeBytesRead(_ size: Int64) -> Int64 { size <= edge ? size : min(size, edge * 2) }
-        let partialBytes = sized.reduce(Int64(0)) { $0 + $1.reduce(Int64(0)) { $0 + edgeBytesRead($1.logicalSize) } }
-        var partialBytesDone: Int64 = 0
-        phaseStart = Date()
-        progress?(DuplicateProgress(phase: .partialHash, done: 0, total: partialTotal, bytesTotal: partialBytes, phaseStartedAt: phaseStart))
-        for group in sized {
-            var byEdge: [String: [FileNode]] = [:]
-            for node in group {
-                if isCancelled() { report.cancelled = true; return report }
-                done += 1
-                partialBytesDone += edgeBytesRead(node.logicalSize)
-                if done % 16 == 0 {
-                    progress?(DuplicateProgress(phase: .partialHash, done: done, total: partialTotal,
-                                                bytesDone: partialBytesDone, bytesTotal: partialBytes, phaseStartedAt: phaseStart))
+        @Sendable func edgeBytesRead(_ size: Int64) -> Int64 { size <= edge ? size : min(size, edge * 2) }
+        let candidates = sized.flatMap { $0 }
+        let partialBytes = candidates.reduce(Int64(0)) { $0 + edgeBytesRead($1.logicalSize) }
+        let partialStart = Date()
+        let partialState = HashState(progress: progress)
+        partialState.report(DuplicateProgress(phase: .partialHash, done: 0, total: partialTotal, bytesTotal: partialBytes, phaseStartedAt: partialStart))
+        var edgeKeys = [String?](repeating: nil, count: candidates.count)
+        edgeKeys.withUnsafeMutableBufferPointer { keys in
+            let slots = KeySlots(keys)
+            parallelFor(candidates.count) { index in
+                if partialState.isCancelled || isCancelled() { partialState.isCancelled = true; return }
+                let node = candidates[index]
+                let key = edgeHash(node.url.path, size: node.logicalSize)
+                partialState.lock.lock()
+                slots.buffer[index] = key
+                partialState.done += 1
+                partialState.bytesDone += edgeBytesRead(node.logicalSize)
+                if partialState.done % 16 == 0 {
+                    partialState.reportLocked(DuplicateProgress(phase: .partialHash, done: partialState.done, total: partialTotal,
+                                                                bytesDone: partialState.bytesDone, bytesTotal: partialBytes, phaseStartedAt: partialStart))
                 }
-                guard let key = edgeHash(node.url.path, size: node.logicalSize) else {
-                    report.unreadable.append(node.url.path)
-                    continue
-                }
-                byEdge[key, default: []].append(node)
+                partialState.lock.unlock()
             }
-            partialGroups += byEdge.values.filter { $0.count > 1 }
         }
+        if partialState.isCancelled || isCancelled() { report.cancelled = true; return report }
+
+        var byEdge: [String: [FileNode]] = [:]
+        for (index, node) in candidates.enumerated() {
+            guard let key = edgeKeys[index] else {
+                report.unreadable.append(node.url.path)
+                continue
+            }
+            byEdge["\(node.logicalSize):\(key)", default: []].append(node)
+        }
+        let partialGroups = byEdge.keys.sorted().compactMap { key -> [FileNode]? in
+            guard let group = byEdge[key], group.count > 1 else { return nil }
+            return group.sorted { $0.url.path < $1.url.path }
+        }
+        partialState.report(DuplicateProgress(phase: .partialHash, done: partialTotal, total: partialTotal,
+                                              bytesDone: partialBytes, bytesTotal: partialBytes, phaseStartedAt: partialStart))
 
         // 3. Full hash, unless the edges already covered the whole file.
         let fullTotal = partialGroups.reduce(0) { $0 + $1.count }
@@ -199,50 +291,209 @@ public struct DuplicateFinder: Sendable {
             // Small files were read in full by the quick check; only one copy is hashed again.
             return total + (size <= edge * 2 ? size : size * Int64(group.count))
         }
-        var fullBytesDone: Int64 = 0
-        done = 0
-        phaseStart = Date()
-        progress?(DuplicateProgress(phase: .fullHash, done: 0, total: fullTotal, bytesTotal: fullBytes, phaseStartedAt: phaseStart))
-        for group in partialGroups {
-            let size = group[0].logicalSize
-            var byHash: [String: [FileNode]] = [:]
-            if size <= Int64(edgeBytes) * 2 {
-                // The quick check read every byte, so these are already identical.
-                if let key = fullHash(group[0].url.path, isCancelled: isCancelled) {
-                    byHash[key] = group
-                } else if isCancelled() {
-                    report.cancelled = true
-                    return report
-                }
-                done += group.count
-                fullBytesDone += size
-            } else {
-                for node in group {
-                    if isCancelled() { report.cancelled = true; return report }
-                    if let key = fullHash(node.url.path, isCancelled: isCancelled) {
-                        byHash[key, default: []].append(node)
+        let fullStart = Date()
+        let fullState = HashState(progress: progress)
+        fullState.report(DuplicateProgress(phase: .fullHash, done: 0, total: fullTotal, bytesTotal: fullBytes, phaseStartedAt: fullStart))
+
+        // Small files: one hash per group. Large files: one hash per file.
+        let smallGroups = partialGroups.indices.filter { partialGroups[$0][0].logicalSize <= edge * 2 }
+        let largeFiles: [(group: Int, node: FileNode)] = partialGroups.indices
+            .filter { partialGroups[$0][0].logicalSize > edge * 2 }
+            .flatMap { index in partialGroups[index].map { (group: index, node: $0) } }
+        var smallKeys = [String?](repeating: nil, count: partialGroups.count)
+        var largeKeys = [String?](repeating: nil, count: largeFiles.count)
+        let smallCount = smallGroups.count
+        let jobs = smallCount + largeFiles.count
+        smallKeys.withUnsafeMutableBufferPointer { smallBuffer in
+            largeKeys.withUnsafeMutableBufferPointer { largeBuffer in
+                let smallSlots = KeySlots(smallBuffer)
+                let largeSlots = KeySlots(largeBuffer)
+                parallelFor(jobs) { job in
+                    if fullState.isCancelled || isCancelled() { fullState.isCancelled = true; return }
+                    if job < smallCount {
+                        let index = smallGroups[job]
+                        let group = partialGroups[index]
+                        let key = fullHash(group[0].url.path, isCancelled: isCancelled)
+                        fullState.lock.lock()
+                        smallSlots.buffer[index] = key
+                        fullState.done += group.count
+                        fullState.bytesDone += group[0].logicalSize
+                        fullState.reportLocked(DuplicateProgress(phase: .fullHash, done: fullState.done, total: fullTotal,
+                                                                 bytesDone: fullState.bytesDone, bytesTotal: fullBytes, phaseStartedAt: fullStart))
+                        fullState.lock.unlock()
                     } else {
-                        if isCancelled() { report.cancelled = true; return report }
-                        report.unreadable.append(node.url.path)
+                        let offset = job - smallCount
+                        let item = largeFiles[offset]
+                        let key = fullHash(item.node.url.path, isCancelled: isCancelled)
+                        fullState.lock.lock()
+                        largeSlots.buffer[offset] = key
+                        fullState.done += 1
+                        fullState.bytesDone += item.node.logicalSize
+                        fullState.reportLocked(DuplicateProgress(phase: .fullHash, done: fullState.done, total: fullTotal,
+                                                                 bytesDone: fullState.bytesDone, bytesTotal: fullBytes, phaseStartedAt: fullStart))
+                        fullState.lock.unlock()
                     }
-                    done += 1
-                    fullBytesDone += size
-                    progress?(DuplicateProgress(phase: .fullHash, done: done, total: fullTotal,
-                                                bytesDone: fullBytesDone, bytesTotal: fullBytes, phaseStartedAt: phaseStart))
                 }
-            }
-            for (hash, nodes) in byHash where nodes.count > 1 {
-                report.groups.append(DuplicateGroup(
-                    id: hash,
-                    size: size,
-                    files: nodes.map { DuplicateFile(path: $0.url.path, size: $0.logicalSize, modificationDate: $0.modificationDate) }))
             }
         }
+        if fullState.isCancelled || isCancelled() { report.cancelled = true; return report }
+
+        for index in smallGroups {
+            let group = partialGroups[index]
+            // nil means the file couldn't be read, or reading stopped because of cancellation (handled above).
+            guard let key = smallKeys[index] else { continue }
+            if group.count > 1 {
+                report.groups.append(DuplicateGroup(
+                    id: key, size: group[0].logicalSize,
+                    files: group.map { DuplicateFile(path: $0.url.path, size: $0.logicalSize, modificationDate: $0.modificationDate) }))
+            }
+        }
+        var byHash: [String: [FileNode]] = [:]
+        for (offset, item) in largeFiles.enumerated() {
+            guard let key = largeKeys[offset] else {
+                report.unreadable.append(item.node.url.path)
+                continue
+            }
+            byHash["\(item.group):\(key)", default: []].append(item.node)
+        }
+        for key in byHash.keys.sorted() {
+            guard let nodes = byHash[key], nodes.count > 1, let first = nodes.first else { continue }
+            // The dictionary key is "<group index>:<hash>"; the group id is the hash alone.
+            let hash = String(key.split(separator: ":", maxSplits: 1)[1])
+            report.groups.append(DuplicateGroup(
+                id: hash, size: first.logicalSize,
+                files: nodes.map { DuplicateFile(path: $0.url.path, size: $0.logicalSize, modificationDate: $0.modificationDate) }))
+        }
+        report.unreadable.sort()
         progress?(DuplicateProgress(phase: .fullHash, done: fullTotal, total: fullTotal,
-                                    bytesDone: fullBytes, bytesTotal: fullBytes, phaseStartedAt: phaseStart))
+                                    bytesDone: fullBytes, bytesTotal: fullBytes, phaseStartedAt: fullStart))
         report.groups.sort { $0.wastedBytes != $1.wastedBytes ? $0.wastedBytes > $1.wastedBytes : $0.id < $1.id }
         return report
     }
+
+    // MARK: Exclusions
+
+    /// Whether a folder below a searched folder is left out.
+    func skipsDirectory(_ node: FileNode, isProtected: ((String) -> Bool)?) -> Bool {
+        let path = DuplicateFinder.clean(node.url.path)
+        if exclusions.systemAndProtected {
+            if DuplicateFinder.isSystemPath(path, home: homeDirectory) { return true }
+            if let isProtected, isProtected(path), !DuplicateFinder.isDataVolumeCorridor(path) { return true }
+        }
+        if exclusions.appBundles, DuplicateFinder.bundleExtensions.contains(node.url.pathExtension.lowercased()) { return true }
+        if exclusions.developerAndCaches, DuplicateFinder.developerAndCacheNames.contains(node.name) { return true }
+        return false
+    }
+
+    /// /System, /usr and the like, and ~/Library. /System itself is entered so that
+    /// /System/Volumes/Data can be reached, but everything else inside /System is skipped.
+    static func isSystemPath(_ path: String, home: String) -> Bool {
+        if isDataVolumeCorridor(path) { return false }
+        if isInside(path, dataVolume) {
+            // Inside the Data volume, judge by the path as it appears at the top of the disk.
+            let mapped = String(path.dropFirst(dataVolume.count))
+            return mapped.isEmpty ? false : isSystemPath(mapped, home: home)
+        }
+        for folder in systemFolders where isInside(path, folder) { return true }
+        if home.count > 1 {
+            if isInside(path, home + "/Library") { return true }
+            if isInside(path, dataVolume + home + "/Library") { return true }
+        }
+        return false
+    }
+
+    /// /System, /System/Volumes and /System/Volumes/Data: folders on the way to the Data volume.
+    static func isDataVolumeCorridor(_ path: String) -> Bool {
+        path == "/System" || path == "/System/Volumes" || path == dataVolume
+    }
+
+    static func isInside(_ path: String, _ folder: String) -> Bool {
+        path == folder || path.hasPrefix(folder.hasSuffix("/") ? folder : folder + "/")
+    }
+
+    static func clean(_ path: String) -> String {
+        var out = path
+        while out.count > 1 && out.hasSuffix("/") { out.removeLast() }
+        return out
+    }
+
+    /// Drops folders that are inside another folder in the list, and repeats.
+    static func withoutNested(_ roots: [FileNode]) -> [FileNode] {
+        var unique: [FileNode] = []
+        var seen = Set<String>()
+        for root in roots where seen.insert(root.id).inserted { unique.append(root) }
+        let paths = unique.map { clean($0.id) }
+        return unique.enumerated().filter { index, _ in
+            let path = paths[index]
+            return !paths.enumerated().contains { other, otherPath in
+                other != index && otherPath != path && isInside(path, otherPath)
+            }
+        }.map(\.element)
+    }
+
+    // MARK: Parallel work
+
+    private final class HashState: @unchecked Sendable {
+        let lock = NSLock()
+        var done = 0
+        var bytesDone: Int64 = 0
+        private var cancelledFlag = false
+        private let progress: ((DuplicateProgress) -> Void)?
+
+        init(progress: ((DuplicateProgress) -> Void)?) { self.progress = progress }
+
+        var isCancelled: Bool {
+            get { lock.lock(); defer { lock.unlock() }; return cancelledFlag }
+            set { lock.lock(); cancelledFlag = newValue; lock.unlock() }
+        }
+
+        func report(_ value: DuplicateProgress) {
+            lock.lock(); defer { lock.unlock() }
+            reportLocked(value)
+        }
+
+        /// Reports while holding the lock, so progress arrives in order and never goes backwards.
+        func reportLocked(_ value: DuplicateProgress) {
+            progress?(value)
+        }
+    }
+
+    /// Lets worker threads write their own slot of a results array. Each index is written by one
+    /// worker only, and read after all workers finish.
+    private struct KeySlots: @unchecked Sendable {
+        let buffer: UnsafeMutableBufferPointer<String?>
+        init(_ buffer: UnsafeMutableBufferPointer<String?>) { self.buffer = buffer }
+    }
+
+    private func parallelFor(_ count: Int, _ body: @escaping @Sendable (Int) -> Void) {
+        guard count > 0 else { return }
+        let workers = min(workerCount, count)
+        if workers <= 1 {
+            for index in 0..<count { body(index) }
+            return
+        }
+        // A fixed number of workers (at most 8) take the next file from a shared counter.
+        let next = NextIndex()
+        DispatchQueue.concurrentPerform(iterations: workers) { _ in
+            while true {
+                let index = next.take(limit: count)
+                guard index < count else { return }
+                body(index)
+            }
+        }
+    }
+
+    private final class NextIndex: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+
+        func take(limit: Int) -> Int {
+            lock.lock(); defer { lock.unlock() }
+            defer { value += 1 }
+            return min(value, limit)
+        }
+    }
+
 
     // MARK: Selecting copies
 

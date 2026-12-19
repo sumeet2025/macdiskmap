@@ -11,11 +11,22 @@ struct DuplicatesView: View {
 
     @State private var previewURL: URL?
     @State private var previewItems: [URL] = []
+    @State private var showingOptions = false
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
+            optionsBar
+            Divider()
+            if let notice = store.notice, notice.contains("in this scan") {
+                noticeBar(notice)
+                Divider()
+            }
+            if store.resultsArePhotosOnly {
+                photosOnlyBar
+                Divider()
+            }
             content
             if store.hasResults && !store.groups.isEmpty {
                 Divider()
@@ -37,7 +48,7 @@ struct DuplicatesView: View {
             .help("Back to the scan of \(store.rootName)")
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Duplicates in \((store.rootName as NSString).lastPathComponent.isEmpty ? store.rootName : (store.rootName as NSString).lastPathComponent)")
+                Text("Duplicates in \(store.hasResults && !store.searchedScopeTitle.isEmpty ? store.searchedScopeTitle : store.scopeTitle)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if store.hasResults {
@@ -60,7 +71,7 @@ struct DuplicatesView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 240)
-            .disabled(!store.hasResults)
+            .disabled(store.isRunning)
             Button {
                 model.rescanDuplicates()
             } label: {
@@ -70,6 +81,133 @@ struct DuplicatesView: View {
             .help("Search this scan again. Rescan the folder first to pick up files changed since.")
         }
         .padding(16)
+    }
+
+
+    /// Scope, minimum size and exclusions. Changing them takes effect on Search Again.
+    private var optionsBar: some View {
+        HStack(spacing: 12) {
+            Text("Search in:")
+                .foregroundStyle(.secondary)
+            scopeMenu
+            Picker("Minimum size", selection: $store.minimumSize) {
+                ForEach(DuplicateMinimumSize.allCases) { size in
+                    Text(size.title).tag(size)
+                }
+            }
+            .fixedSize()
+            .help("Files smaller than this are skipped. Smaller files rarely free useful space.")
+            Button {
+                showingOptions = true
+            } label: {
+                Label(store.exclusions.excludedCount == 3 ? "Options" : "Options (\(store.exclusions.excludedCount) of 3 exclusions)",
+                      systemImage: "slider.horizontal.3")
+            }
+            .popover(isPresented: $showingOptions, arrowEdge: .bottom) {
+                optionsPopover
+            }
+            .help("Choose which folders the search leaves out")
+            Spacer(minLength: 0)
+            if store.hasResults && !store.isRunning {
+                Text("Change these, then click Search Again.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .disabled(store.isRunning)
+        .controlSize(.small)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private var scopeMenu: some View {
+        Menu {
+            if let folder = store.currentFolder {
+                Button("Current Folder (\(folder.name))") { store.choose(scope: .currentFolder) }
+            }
+            if store.homeFolder != nil {
+                Button("Home (~)") { store.choose(scope: .home) }
+            }
+            Button("Whole Scan") { store.choose(scope: .wholeScan) }
+            Divider()
+            if !store.commonFolders.isEmpty {
+                ForEach(store.commonFolders, id: \.id) { folder in
+                    Button(folder.name) { store.choose(scope: .folders([folder.id])) }
+                }
+                Divider()
+            }
+            Button("Choose Folders…") { chooseFolders() }
+        } label: {
+            Text(store.scopeTitle)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .fixedSize()
+        .help("Which folders to search for duplicates. Uses the scan already done, so nothing is scanned again.")
+    }
+
+    private var optionsPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Leave out of the search")
+                .font(.headline)
+            Toggle("System and protected folders", isOn: $store.exclusions.systemAndProtected)
+                .help("/System, /usr, /Library, /private, /Applications, /Volumes, ~/Library, and folders protected by the safety rules. Your home folder and /Users are always searched.")
+            Toggle("App bundles and packages", isOn: $store.exclusions.appBundles)
+                .help(".app, .framework, .bundle, .photoslibrary, .xcodeproj and similar packages")
+            Toggle("Developer and cache folders", isOn: $store.exclusions.developerAndCaches)
+                .help(".git, node_modules, DerivedData, .build, Caches and similar folders")
+            Text("A folder you pick yourself is always searched. Changes apply the next time you search.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .toggleStyle(.checkbox)
+        .padding(16)
+        .frame(width: 320)
+    }
+
+    private func chooseFolders() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Search"
+        panel.message = "Choose folders inside the scan of \(store.rootName)."
+        panel.directoryURL = URL(fileURLWithPath: store.rootName)
+        if panel.runModal() == .OK {
+            store.chooseFolders(panel.urls)
+        }
+    }
+
+    private func noticeBar(_ text: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+            Text(text)
+            Spacer()
+            Button("OK") { store.notice = nil }
+                .controlSize(.small)
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private var photosOnlyBar: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "photo.on.rectangle")
+                .foregroundStyle(.secondary)
+            Text("These results only cover photos and videos, because that's what was searched.")
+            Spacer()
+            Button("Search All Files") {
+                store.filter = .all
+                model.rescanDuplicates()
+            }
+            .controlSize(.small)
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
     }
 
     // MARK: Content
@@ -131,7 +269,7 @@ struct DuplicatesView: View {
             .help("Pick every copy but one in each group. Protected files are never picked.")
             Button("Clear") { store.selected = [] }
                 .disabled(store.selected.isEmpty)
-            if let notice = store.notice {
+            if let notice = store.notice, !notice.contains("in this scan") {
                 Text(notice)
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -189,6 +327,9 @@ private struct DuplicateSearchProgress: View {
                 Text(timerText(progress, now: context.date))
                     .font(.callout)
                     .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Text("Searching in \(store.scopeTitle)")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("Stop") { store.stop() }
             }
