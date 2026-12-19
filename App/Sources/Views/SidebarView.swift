@@ -57,6 +57,25 @@ struct SidebarView: View {
                     }
                 }
             }
+            Section("Vault") {
+                HStack {
+                    Label {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Vault")
+                            Text(model.vault.items.isEmpty
+                                 ? "Deleted items wait here"
+                                 : "\(model.vault.items.count.formatted()) \(model.vault.items.count == 1 ? "item" : "items") · \(SizeFormatter.string(model.vault.totalBytes))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "archivebox")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .tag(SidebarItem.vault)
+                .help("Deleted items stay here for \(model.vault.retention == .never ? "as long as you like" : model.vault.retention.title) so you can put them back")
+            }
             if !model.comparisonOrder.isEmpty {
                 Section("Comparisons") {
                     ForEach(model.comparisonOrder, id: \.self) { id in

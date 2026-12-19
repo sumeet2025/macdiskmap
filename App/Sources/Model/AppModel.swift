@@ -22,11 +22,12 @@ enum SidebarItem: Hashable {
     case iosDevice(String) // an iPhone/iPad's storage overview, by UDID
     case iosApps(String) // an iPhone/iPad's Apps view, by UDID
     case iosCamera(String) // an iPhone/iPad's Camera Roll scan, by IOSDeviceEntry.cameraSessionKey
+    case vault // deleted items waiting to be purged
 
     var scanPath: String? {
         switch self {
         case .volume(let path), .folder(let path): return path
-        case .compare, .android, .androidApps, .iosDevice, .iosApps, .iosCamera: return nil
+        case .compare, .android, .androidApps, .iosDevice, .iosApps, .iosCamera, .vault: return nil
         }
     }
 
@@ -35,7 +36,7 @@ enum SidebarItem: Hashable {
         switch self {
         case .volume(let path), .folder(let path): return URL(fileURLWithPath: path).standardizedFileURL.path // AppModel.key(forPath:)
         case .android(let key), .iosCamera(let key): return key
-        case .compare, .androidApps, .iosDevice, .iosApps: return nil
+        case .compare, .androidApps, .iosDevice, .iosApps, .vault: return nil
         }
     }
 }
@@ -47,6 +48,7 @@ enum DetailMode: Equatable {
     case androidApps(String) // phone key
     case iosOverview(String) // UDID
     case iosApps(String) // UDID
+    case vault
 }
 
 @MainActor
@@ -78,6 +80,10 @@ final class AppModel: ObservableObject {
 
     @Published var pendingBrowseDeletion: DeletionPlan?
     @Published var browseDeletionRunning = false
+    /// How the delete being confirmed removes Mac items. Reset to the vault for every new delete.
+    @Published var deletionMode: DeletionMode = .vault
+    /// Offered right after a delete into the vault.
+    @Published var undoDeletion: UndoDeletion?
     @Published var showingUnreadablePaths = false
 
     @Published var fullDiskAccessGranted = true
@@ -101,6 +107,9 @@ final class AppModel: ObservableObject {
     /// iPhones and iPads connected over USB (usbmuxd). Read-only.
     let ios: IOSDeviceStore
     private var iosObserver: AnyCancellable?
+    /// Deleted Mac items, kept for a while so they can be put back.
+    let vault: VaultStore
+    private var vaultObserver: AnyCancellable?
 
     init() {
         let saved = UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey)
@@ -113,6 +122,14 @@ final class AppModel: ObservableObject {
         chosenFolders = saved.map { URL(fileURLWithPath: $0, isDirectory: true) }
         android = AndroidDeviceStore()
         ios = IOSDeviceStore()
+        vault = VaultStore()
+        vaultObserver = vault.objectWillChange
+            .sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in
+                    model?.objectWillChange.send()
+                }
+            }
         androidObserver = android.objectWillChange
             .sink { [weak self] _ in
                 let model = self
@@ -256,6 +273,9 @@ final class AppModel: ObservableObject {
         case .iosApps(let udid):
             detailMode = .iosApps(udid)
             ios.loadApps(udid)
+        case .vault:
+            detailMode = .vault
+            vault.refresh()
         case .iosCamera(let key):
             detailMode = .browse
             if let session = sessions[key] {
@@ -559,7 +579,7 @@ extension AppModel {
         case .android(let key):
             guard let ref = android.ref(forSessionKey: key) else { return nil }
             return CompareEndpoint.phone(ref)
-        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera:
+        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera, .vault:
             return nil
         }
     }
@@ -1183,6 +1203,7 @@ extension AppModel {
         var plan = DeletionPlanner.plan(nodes: nodes, isPhone: session.phone != nil)
         plan.items.removeAll { $0.entry.relativePath.isEmpty }
         guard !plan.isEmpty else { return }
+        deletionMode = .vault
         pendingBrowseDeletion = plan
     }
 
@@ -1194,6 +1215,9 @@ extension AppModel {
         let phone = session.phone
         let rootURL = session.url
         let cancel = TransferCancel()
+        let mode = deletionMode
+        let batch = UUID()
+        let vault = self.vault.vault
         browseDeletionRunning = true
 
         Task { @MainActor [weak self] in
@@ -1202,6 +1226,7 @@ extension AppModel {
             do {
                 report = try await Self.executeDeletion(plan: plan, folder: phone == nil ? rootURL : nil,
                                                         phoneRef: phone, phoneConnection: phone.flatMap { model?.android.scanTarget(for: $0)?.0 },
+                                                        mode: mode, vault: vault, batch: batch,
                                                         cancel: cancel)
             } catch is CancellationError {
                 report.cancelled = true
@@ -1209,6 +1234,7 @@ extension AppModel {
                 report.failures.append(TransferFailure(relativePath: "", message: error.localizedDescription))
             }
             model?.finishBrowseDeletion(session, plan: plan, report: report)
+            model?.offerUndo(report: report, plan: plan, mode: phone == nil ? mode : nil, batch: batch)
         }
     }
 
@@ -1229,6 +1255,7 @@ extension AppModel {
         }
         session.notice = nil
         session.deletionFromLeft = fromLeft
+        deletionMode = .vault
         session.pendingDeletion = plan
     }
 
@@ -1250,24 +1277,32 @@ extension AppModel {
         let folder = endpoint.folderURL
         let phone = endpoint.phoneRef
         let connection = phone.flatMap { android.scanTarget(for: $0)?.0 }
+        let mode = deletionMode
+        let batch = UUID()
+        let vault = self.vault.vault
 
         Task { @MainActor [weak self] in
             let model = self
             var report = DeletionReport()
             do {
                 report = try await Self.executeDeletion(plan: plan, folder: folder, phoneRef: phone,
-                                                        phoneConnection: connection, cancel: cancel)
+                                                        phoneConnection: connection,
+                                                        mode: mode, vault: vault, batch: batch,
+                                                        cancel: cancel)
             } catch is CancellationError {
                 report.cancelled = true
             } catch {
                 report.failures.append(TransferFailure(relativePath: "", message: error.localizedDescription))
             }
             model?.finishCompareDeletion(session, plan: plan, report: report, fromLeft: fromLeft)
+            model?.offerUndo(report: report, plan: plan, mode: phone == nil ? mode : nil, batch: batch)
         }
     }
 
     nonisolated private static func executeDeletion(plan: DeletionPlan, folder: URL?, phoneRef: PhoneStorageRef?,
-                                                    phoneConnection: MTPConnection?, cancel: TransferCancel) async throws -> DeletionReport {
+                                                    phoneConnection: MTPConnection?,
+                                                    mode: DeletionMode, vault: Vault, batch: UUID,
+                                                    cancel: TransferCancel) async throws -> DeletionReport {
         if let phoneConnection, let phoneRef {
             return try await phoneConnection.withPhoneEndpoints(storageIDs: [phoneRef.storageID]) { phones, isCancelled in
                 guard let endpoint = phones[phoneRef.storageID] else {
@@ -1283,8 +1318,13 @@ extension AppModel {
             report.failures.append(TransferFailure(relativePath: "", message: "There's nowhere to delete from."))
             return report
         }
+        var sizes: [String: Int64] = [:]
+        for item in plan.items {
+            sizes[item.entry.side.url.standardizedFileURL.path] = item.size
+        }
+        let remover = LocalRemoval.remover(mode: mode, vault: vault, batch: batch, sizes: sizes)
         return await Task.detached(priority: .userInitiated) {
-            DeletionEngine(endpoint: LocalTransferEndpoint(root: folder)).run(plan: plan, isCancelled: { cancel.isSet })
+            DeletionEngine(endpoint: LocalTransferEndpoint(root: folder, trash: remover)).run(plan: plan, isCancelled: { cancel.isSet })
         }.value
     }
 
@@ -1351,7 +1391,16 @@ extension AppModel {
     private func announceDeletion(_ report: DeletionReport, plan: DeletionPlan, on session: CompareSession? = nil) {
         var parts: [String] = []
         if report.removed > 0 {
-            let verb = plan.phoneCount > 0 && plan.macCount == 0 ? "Deleted" : "Moved to Trash"
+            let verb: String
+            if plan.phoneCount > 0 && plan.macCount == 0 {
+                verb = "Deleted"
+            } else {
+                switch deletionMode {
+                case .vault: verb = "Moved to the Vault"
+                case .trash: verb = "Moved to Trash"
+                case .permanent: verb = "Deleted"
+                }
+            }
             parts.append("\(verb) \(report.removed.formatted()) \(report.removed == 1 ? "item" : "items")")
         }
         if !report.failures.isEmpty { parts.append("\(report.failures.count.formatted()) failed") }
@@ -1361,6 +1410,93 @@ extension AppModel {
             text += " · " + report.failures.map(\.message).prefix(3).joined(separator: " ")
         }
         if let session { session.notice = text }
+    }
+
+    // MARK: Vault and Undo
+
+    private func offerUndo(report: DeletionReport, plan: DeletionPlan, mode: DeletionMode?, batch: UUID) {
+        guard mode == .vault, report.removed > 0 else {
+            if mode != nil { vault.refresh() }
+            return
+        }
+        let first = plan.items.first { report.removedPaths.contains($0.entry.relativePath) }?.entry.name ?? ""
+        let banner = UndoDeletion(batchID: batch, count: report.removed, bytes: report.bytes, firstName: first)
+        undoDeletion = banner
+        vault.refresh()
+        // Leave it up long enough to notice; the Vault screen still has everything afterwards.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if self?.undoDeletion?.id == banner.id { self?.undoDeletion = nil }
+        }
+    }
+
+    func dismissUndo() { undoDeletion = nil }
+
+    /// Puts back everything from the last delete into the vault.
+    func undoLastDeletion() {
+        guard let banner = undoDeletion else { return }
+        undoDeletion = nil
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let urls = await self.vault.restore(batch: banner.batchID)
+            await self.placeRestored(urls)
+        }
+    }
+
+    /// Restores items from the Vault screen and puts them back into any open scans.
+    func restoreFromVault(_ items: [VaultItem], keepBoth: Bool) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let urls = await self.vault.restore(items, keepBoth: keepBoth)
+            await self.placeRestored(urls)
+        }
+    }
+
+    /// Adds restored files and folders back into scans and comparisons that cover them.
+    private func placeRestored(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        let sort = self.sort, mode = self.sizeMode
+        var touchedComparisons: [CompareSession] = []
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            let node: FileNode?
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
+                node = try? await DiskScanner().scan(root: url).root
+            } else {
+                node = try? FileNode.readLocal(url: url)
+            }
+            guard let node else { continue }
+            var placedTrees = Set<ObjectIdentifier>()
+            func place(in tree: FileNode?, rootPath: String) {
+                guard let tree, path != rootPath, Self.pathIsInside(path, root: rootPath),
+                      placedTrees.insert(ObjectIdentifier(tree)).inserted else { return }
+                let relative = rootPath == "/" ? String(path.dropFirst()) : String(path.dropFirst(rootPath.count + 1))
+                _ = tree.detach(relativePath: relative) // never list it twice
+                tree.place(node.snapshot(), atRelativePath: relative, sort: sort, mode: mode)
+            }
+            for session in sessions.values where session.phone == nil && session.iosDeviceID == nil {
+                let rootPath = session.url.standardizedFileURL.path
+                let before = placedTrees.count
+                place(in: session.root, rootPath: rootPath)
+                if placedTrees.count != before { session.treeRevision += 1 }
+            }
+            for comparison in comparisons.values {
+                var touched = false
+                if case .folder(let left)? = comparison.left {
+                    let rootPath = left.standardizedFileURL.path
+                    if Self.pathIsInside(path, root: rootPath) { place(in: comparison.leftTree, rootPath: rootPath); touched = true }
+                }
+                if case .folder(let right)? = comparison.right {
+                    let rootPath = right.standardizedFileURL.path
+                    if Self.pathIsInside(path, root: rootPath) { place(in: comparison.rightTree, rootPath: rootPath); touched = true }
+                }
+                if touched, !touchedComparisons.contains(where: { $0 === comparison }) { touchedComparisons.append(comparison) }
+            }
+        }
+        for comparison in touchedComparisons {
+            await recompareInMemory(comparison)
+        }
     }
 
     func revealAppInFinder() {

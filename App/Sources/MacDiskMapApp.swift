@@ -28,7 +28,7 @@ struct MacDiskMapApp: App {
                     model.chooseFoldersToCompare()
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
-                Button("Move to Trash…") {
+                Button("Delete…") {
                     if let comparison = model.currentComparison {
                         model.beginDeletion(comparison, fromLeft: true)
                     } else {

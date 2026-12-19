@@ -338,18 +338,24 @@ struct ScanSummaryHeader: View {
     }
 }
 
-/// Confirmation before Move to Trash or a permanent phone delete. Nothing is removed until this is confirmed.
+/// Confirmation before a delete. Mac items go to the Vault unless another option is picked under
+/// More Options; phone items are deleted for good. Nothing is removed until this is confirmed.
 struct DeletionConfirmationSheet: View {
     let plan: DeletionPlan
     let sourceName: String
+    @Binding var mode: DeletionMode
+    var retention: VaultRetention = .standard
     let onCancel: () -> Void
     let onConfirm: () -> Void
+
+    @State private var showsOptions = false
+    @State private var confirmingPermanent = false
 
     var body: some View {
         let phone = plan.phoneCount > 0 && plan.macCount == 0
         let mixed = plan.phoneCount > 0 && plan.macCount > 0
         VStack(alignment: .leading, spacing: 12) {
-            Text(phone ? "Delete \(countLabel) from the phone?" : "Move \(countLabel) to the Trash?")
+            Text(title(phone: phone))
                 .font(.title3.weight(.semibold))
             Text("From “\(sourceName)”.")
                 .foregroundStyle(.secondary)
@@ -364,14 +370,23 @@ struct DeletionConfirmationSheet: View {
             }
             if phone || mixed {
                 Label(phone
-                      ? "A phone has no Trash. This permanently deletes the items and can't be undone."
-                      : "Items on the phone will be permanently deleted (a phone has no Trash). Items on the Mac go to the Trash.",
+                      ? "A phone has no Trash or Vault. This permanently deletes the items and can't be undone."
+                      : "Items on the phone will be permanently deleted (a phone has no Trash). Items on the Mac go to the Vault.",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("You can restore them from the Trash later.")
-                    .foregroundStyle(.secondary)
+                modeExplanation
+                DisclosureGroup("More options", isExpanded: $showsOptions) {
+                    Picker("Delete by", selection: $mode) {
+                        Text("Move to the Vault (can be undone)").tag(DeletionMode.vault)
+                        Text("Move to the Trash").tag(DeletionMode.trash)
+                        Text("Delete immediately (can't be undone)").tag(DeletionMode.permanent)
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                    .padding(.top, 4)
+                }
             }
             DisclosureGroup("Items (\(plan.items.count.formatted()))") {
                 ScrollView {
@@ -398,12 +413,56 @@ struct DeletionConfirmationSheet: View {
                 Spacer()
                 Button("Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                Button(phone ? "Delete" : "Move to Trash", action: onConfirm)
-                    .keyboardShortcut(.defaultAction)
+                if !phone && mode == .permanent {
+                    Button("Delete Immediately…") { confirmingPermanent = true }
+                        .tint(.red)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button(confirmLabel(phone: phone), action: onConfirm)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(20)
         .frame(width: 520)
+        .alert("Delete \(countLabel) permanently?", isPresented: $confirmingPermanent) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete Immediately", role: .destructive, action: onConfirm)
+        } message: {
+            Text("They skip the Vault and the Trash, so they can't be put back.")
+        }
+    }
+
+    @ViewBuilder
+    private var modeExplanation: some View {
+        switch mode {
+        case .vault:
+            Text(retention == .never
+                 ? "You can put them back from the Vault in the sidebar until you empty it."
+                 : "You can put them back from the Vault in the sidebar for \(retention.title). After that they're deleted for good.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .trash:
+            Text("You can restore them from the Trash later.")
+                .foregroundStyle(.secondary)
+        case .permanent:
+            Label("They'll be deleted right away and can't be put back.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+        }
+    }
+
+    private func title(phone: Bool) -> String {
+        if phone { return "Delete \(countLabel) from the phone?" }
+        switch mode {
+        case .vault: return "Move \(countLabel) to the Vault?"
+        case .trash: return "Move \(countLabel) to the Trash?"
+        case .permanent: return "Delete \(countLabel) immediately?"
+        }
+    }
+
+    private func confirmLabel(phone: Bool) -> String {
+        if phone { return "Delete" }
+        return mode == .trash ? "Move to Trash" : "Move to Vault"
     }
 
     private var countLabel: String {
