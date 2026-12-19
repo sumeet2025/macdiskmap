@@ -30,6 +30,7 @@ struct ReclaimCard: View {
 
     var body: some View {
         let estimate = currentEstimate
+        VStack(alignment: .leading, spacing: 8) {
         HStack(spacing: 14) {
             ReclaimRing(fraction: fraction(estimate))
                 .frame(width: 40, height: 40)
@@ -64,48 +65,10 @@ struct ReclaimCard: View {
                         .background(Color.secondary.opacity(0.15), in: Capsule())
                         .help("A rough guide: green items from the safety rules, extra copies of duplicate files, and what's in the Vault. Some apps rebuild caches, and you decide what to delete.")
                 }
-                HStack(spacing: 10) {
-                    ReclaimLine(color: SafetyLevel.safe.color, title: "Safe to clean",
-                                value: safeItems == nil ? "…" : SizeFormatter.string(estimate.safeBytes)) {
-                        showingSafeItems = true
-                    }
-                    .disabled(safeItems?.isEmpty ?? true)
-                    .help("Caches, logs, build folders and similar items the safety rules mark green")
-
-                    Text("|")
-                        .font(.callout)
-                        .foregroundStyle(.tertiary)
-
-                    if let store = duplicateStore, store.isRunning {
-                        TimelineView(.periodic(from: store.startedAt ?? Date(), by: 1)) { context in
-                            ReclaimLine(color: .purple, title: "Duplicates",
-                                        value: "Searching… \(DuplicateTiming.elapsedString(store.elapsed(at: context.date)))") {
-                                model.showDuplicates()
-                            }
-                            .help("Searching this scan for duplicate files")
-                        }
-                    } else {
-                        ReclaimLine(color: .purple, title: "Duplicates",
-                                    value: estimate.duplicateBytes.map(SizeFormatter.string) ?? "Find") {
-                            model.showDuplicates()
-                        }
-                        .help(estimate.duplicateBytes == nil ? "Search this scan for duplicate files" : "Extra copies of identical files, keeping one of each")
-                    }
-
-                    Text("|")
-                        .font(.callout)
-                        .foregroundStyle(.tertiary)
-
-                    ReclaimLine(color: .accentColor, title: "In the Vault",
-                                value: SizeFormatter.string(estimate.vaultBytes)) {
-                        model.sidebarSelection = .vault
-                    }
-                    .help("Things you deleted that are waiting in the Vault. Emptying it frees this space.")
-                }
             }
             Spacer(minLength: 0)
-            ReclaimBar(estimate: estimate)
-                .frame(width: 160, height: 8)
+        }
+        reclaimBar(estimate)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -145,6 +108,74 @@ struct ReclaimCard: View {
         }
     }
 
+
+    /// The thick segmented bar with each category's size inside it.
+    @ViewBuilder
+    private func reclaimBar(_ estimate: ReclaimEstimate) -> some View {
+        let segments = makeSegments(estimate)
+        if let store = duplicateStore, store.isRunning {
+            TimelineView(.periodic(from: store.startedAt ?? Date(), by: 1)) { context in
+                ReclaimSegmentBar(segments: makeSegments(estimate, duplicatesElapsed: store.elapsed(at: context.date)))
+            }
+        } else {
+            ReclaimSegmentBar(segments: segments)
+        }
+    }
+
+    private func makeSegments(_ estimate: ReclaimEstimate, duplicatesElapsed: TimeInterval? = nil) -> [ReclaimSegment] {
+        var segments: [ReclaimSegment] = []
+        if let safeItems, !safeItems.isEmpty, estimate.safeBytes > 0 {
+            let size = SizeFormatter.string(estimate.safeBytes)
+            segments.append(ReclaimSegment(
+                kind: .safe, bytes: estimate.safeBytes,
+                labels: ["Safe to clean \(size)", "Safe \(size)", size],
+                color: SafetyLevel.safe.color,
+                help: "Safe to clean: \(size). Caches, logs, build folders and similar items the safety rules mark green. Click to see them.",
+                enabled: true, dashed: false,
+                action: { showingSafeItems = true }))
+        }
+        if let store = duplicateStore, store.isRunning {
+            let elapsed = DuplicateTiming.elapsedString(duplicatesElapsed ?? 0)
+            segments.append(ReclaimSegment(
+                kind: .duplicates, bytes: 0,
+                labels: ["Scanning duplicates… \(elapsed)", "Duplicates… \(elapsed)", elapsed],
+                color: .purple,
+                help: "Searching this scan for duplicate files. Click to open Duplicate Finder.",
+                enabled: true, dashed: true,
+                action: { model.showDuplicates() }))
+        } else if let duplicates = estimate.duplicateBytes {
+            if duplicates > 0 {
+                let size = SizeFormatter.string(duplicates)
+                segments.append(ReclaimSegment(
+                    kind: .duplicates, bytes: duplicates,
+                    labels: ["Duplicates \(size)", "Dupes \(size)", size],
+                    color: .purple,
+                    help: "Duplicates: \(size) in extra copies of identical files, keeping one of each. Click to open Duplicate Finder.",
+                    enabled: true, dashed: false,
+                    action: { model.showDuplicates() }))
+            }
+        } else {
+            segments.append(ReclaimSegment(
+                kind: .duplicates, bytes: 0,
+                labels: ["Find duplicates", "Find"],
+                color: .purple,
+                help: "Search this scan for duplicate files",
+                enabled: true, dashed: true,
+                action: { model.showDuplicates() }))
+        }
+        if estimate.vaultBytes > 0 {
+            let size = SizeFormatter.string(estimate.vaultBytes)
+            segments.append(ReclaimSegment(
+                kind: .vault, bytes: estimate.vaultBytes,
+                labels: ["In the Vault \(size)", "Vault \(size)", size],
+                color: .pink,
+                help: "In the Vault: \(size). Things you deleted that are waiting in the Vault. Emptying it frees this space. Click to open the Vault.",
+                enabled: true, dashed: false,
+                action: { model.sidebarSelection = .vault }))
+        }
+        return segments
+    }
+
     private var currentEstimate: ReclaimEstimate {
         let safe = safeItems ?? []
         var duplicates: Int64?
@@ -160,29 +191,6 @@ struct ReclaimCard: View {
         let total = root.size(model.sizeMode)
         guard total > 0 else { return 0 }
         return min(1, Double(estimate.totalBytes) / Double(total))
-    }
-}
-
-private struct ReclaimLine: View {
-    let color: Color
-    let title: String
-    let value: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Circle().fill(color).frame(width: 8, height: 8)
-                Text(title)
-                    .foregroundStyle(.secondary)
-                Text(value)
-                    .fontWeight(.semibold)
-                    .monospacedDigit()
-            }
-            .font(.callout)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -207,32 +215,117 @@ private struct ReclaimRing: View {
     }
 }
 
-/// The three parts side by side.
-private struct ReclaimBar: View {
-    let estimate: ReclaimEstimate
-    @ObservedObject private var appearance = SafetyAppearance.shared
+/// One clickable part of the thick reclaim bar.
+private struct ReclaimSegment: Identifiable {
+    enum Kind { case safe, duplicates, vault }
+    let kind: Kind
+    let bytes: Int64
+    /// Full, short and size-only labels, tried in that order as the segment gets narrower.
+    let labels: [String]
+    let color: Color
+    let help: String
+    let enabled: Bool
+    let dashed: Bool
+    let action: () -> Void
+
+    var id: Int {
+        switch kind {
+        case .safe: return 0
+        case .duplicates: return 1
+        case .vault: return 2
+        }
+    }
+}
+
+/// A thick segmented bar: rounded only at the outer ends, flat where segments meet, with a
+/// narrow gap between them. Each segment shows its category and size and can be clicked.
+private struct ReclaimSegmentBar: View {
+    let segments: [ReclaimSegment]
+
+    private let height: CGFloat = 30
+    private let gap: CGFloat = 2
+    private let inset: CGFloat = 3
 
     var body: some View {
         GeometryReader { geo in
-            let total = max(1, Double(estimate.totalBytes))
-            HStack(spacing: 1) {
-                segment(estimate.safeBytes, total, SafetyLevel.safe.color, geo.size.width)
-                segment(estimate.duplicateBytes ?? 0, total, .purple, geo.size.width)
-                segment(estimate.vaultBytes, total, .accentColor, geo.size.width)
-                Spacer(minLength: 0)
+            let width = max(0, geo.size.width - inset * 2)
+            let widths = Self.widths(for: segments, in: width, gap: gap)
+            HStack(spacing: gap) {
+                ForEach(Array(segments.enumerated()), id: \.element.id) { index, segment in
+                    ReclaimSegmentView(segment: segment)
+                        .frame(width: widths[index])
+                }
+                if segments.isEmpty {
+                    Spacer(minLength: 0)
+                }
             }
-            .background(Color.secondary.opacity(0.15))
+            .frame(height: height - inset * 2)
             .clipShape(Capsule())
+            .padding(inset)
+            .background(Color.secondary.opacity(0.14), in: Capsule())
         }
+        .frame(height: height)
     }
 
-    @ViewBuilder
-    private func segment(_ bytes: Int64, _ total: Double, _ color: Color, _ width: CGFloat) -> some View {
-        if bytes > 0 {
-            Rectangle()
-                .fill(color)
-                .frame(width: max(2, width * CGFloat(Double(bytes) / total)))
+    /// Widths in proportion to bytes, but never below a minimum that fits a short label, so a
+    /// small category such as a few hundred KB in the Vault stays readable and clickable.
+    static func widths(for segments: [ReclaimSegment], in width: CGFloat, gap: CGFloat) -> [CGFloat] {
+        guard !segments.isEmpty else { return [] }
+        let available = max(0, width - gap * CGFloat(segments.count - 1))
+        let minimum = min(CGFloat(96), available / CGFloat(segments.count))
+        // "Find duplicates" has no size yet; give it the minimum.
+        let weights = segments.map { max(0, Double($0.bytes)) }
+        let totalWeight = weights.reduce(0, +)
+        var result = [CGFloat](repeating: minimum, count: segments.count)
+        let flexible = max(0, available - minimum * CGFloat(segments.count))
+        for index in segments.indices {
+            let share = totalWeight > 0 ? weights[index] / totalWeight : 1 / Double(segments.count)
+            result[index] += flexible * CGFloat(share)
         }
+        // Correct rounding so the segments fill the track exactly.
+        let used = result.reduce(0, +)
+        if let last = result.indices.last, used != available {
+            result[last] += available - used
+        }
+        return result.map { max(0, $0) }
+    }
+}
+
+private struct ReclaimSegmentView: View {
+    let segment: ReclaimSegment
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: segment.action) {
+            ZStack {
+                Rectangle()
+                    .fill(segment.color)
+                    .opacity(segment.dashed ? 0.35 : 1)
+                if segment.dashed {
+                    Rectangle()
+                        .strokeBorder(segment.color, style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                }
+                if hovering && segment.enabled {
+                    Rectangle().fill(Color.white.opacity(0.16))
+                }
+                ViewThatFits(in: .horizontal) {
+                    ForEach(segment.labels, id: \.self) { label in
+                        Text(label)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 8)
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(segment.dashed ? Color.primary : Color.white)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!segment.enabled)
+        .onHover { hovering = $0 }
+        .help(segment.help)
     }
 }
 
