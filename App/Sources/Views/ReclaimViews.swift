@@ -12,6 +12,12 @@ struct ReclaimCard: View {
 
     @State private var safeItems: [ReclaimItem]?
     @State private var showingSafeItems = false
+    /// When the current safe-to-clean check started, for the elapsed timer.
+    @State private var safeItemsStartedAt = Date()
+
+    private var duplicateStore: DuplicatesStore? {
+        model.duplicates(forSessionKey: AppModel.key(for: session.url))
+    }
 
     var body: some View {
         let estimate = currentEstimate
@@ -21,9 +27,22 @@ struct ReclaimCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if safeItems == nil {
-                        Text("Working out what you can reclaim…")
-                            .font(.headline)
-                            .foregroundStyle(.secondary)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Working out what you can reclaim…")
+                                .font(.headline)
+                                .foregroundStyle(.secondary)
+                            TimelineView(.periodic(from: safeItemsStartedAt, by: 1)) { context in
+                                let elapsed = context.date.timeIntervalSince(safeItemsStartedAt)
+                                if elapsed > 1 {
+                                    Text(DuplicateTiming.elapsedString(elapsed))
+                                        .font(.callout)
+                                        .monospacedDigit()
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
                     } else {
                         Text("About \(SizeFormatter.string(estimate.totalBytes)) you can reclaim")
                             .font(.title3.weight(.semibold))
@@ -48,11 +67,21 @@ struct ReclaimCard: View {
                         .font(.callout)
                         .foregroundStyle(.tertiary)
 
-                    ReclaimLine(color: .purple, title: "Duplicates",
-                                value: estimate.duplicateBytes.map(SizeFormatter.string) ?? "Find") {
-                        model.showDuplicates()
+                    if let store = duplicateStore, store.isRunning {
+                        TimelineView(.periodic(from: store.startedAt ?? Date(), by: 1)) { context in
+                            ReclaimLine(color: .purple, title: "Duplicates",
+                                        value: "Searching… \(DuplicateTiming.elapsedString(store.elapsed(at: context.date)))") {
+                                model.showDuplicates()
+                            }
+                            .help("Searching this scan for duplicate files")
+                        }
+                    } else {
+                        ReclaimLine(color: .purple, title: "Duplicates",
+                                    value: estimate.duplicateBytes.map(SizeFormatter.string) ?? "Find") {
+                            model.showDuplicates()
+                        }
+                        .help(estimate.duplicateBytes == nil ? "Search this scan for duplicate files" : "Extra copies of identical files, keeping one of each")
                     }
-                    .help(estimate.duplicateBytes == nil ? "Search this scan for duplicate files" : "Extra copies of identical files, keeping one of each")
 
                     Text("|")
                         .font(.callout)
@@ -74,6 +103,7 @@ struct ReclaimCard: View {
         .background(Color(nsColor: .controlBackgroundColor))
         .task(id: "\(session.url.path)|\(session.treeRevision)|\(model.sizeMode.rawValue)") {
             safeItems = nil
+            safeItemsStartedAt = Date()
             let classifier = model.safety
             let mode = model.sizeMode
             let root = self.root
