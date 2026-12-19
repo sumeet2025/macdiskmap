@@ -68,11 +68,6 @@ targets:
       # "Version 0.2.2 (142)" and goes up with every commit. Tracked files are not changed.
       - name: Set build number from git commit count
         basedOnDependencyAnalysis: false
-        # Declared so the script still works if user script sandboxing is turned back on.
-        inputFiles:
-          - $(SRCROOT)/.git
-        outputFiles:
-          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         script: |
           COUNT=$(git -C "$SRCROOT" rev-list --count HEAD 2>/dev/null || true)
           PLIST="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
