@@ -22,11 +22,13 @@
 		7D7AFC504E6B11B8D533B403 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81AF950F899BC5036D6E883F /* SettingsView.swift */; };
 		7EE41715EEBACEADE34C2167 /* AppsPageLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15A349B1E911B29C975DA949 /* AppsPageLayout.swift */; };
 		819CCAC9A2048FBB52897B27 /* AppRemoval.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */; };
+		8C35E07FFF5E07F9B323FBF4 /* DuplicatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E04B794459DC0AD21F112310 /* DuplicatesView.swift */; };
 		8CB53E548761A1453AC9DF11 /* IgnoreRulesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE63597CE452E95901A2E9C /* IgnoreRulesView.swift */; };
 		901A86B511C98F76435AAA73 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EE2909CEA90AAC1AC3157CB /* AppModel.swift */; };
 		91A3E123DF07281D3C17174A /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = CEB8FF1BDBD79977B439D495 /* Assets.xcassets */; };
 		A66221F53D4F425EA069A3AF /* VolumeInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB043076F031494139FB5FE0 /* VolumeInfo.swift */; };
 		ACBEA3B67F58BDB08F34287D /* MacDiskMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3320AD43E203F8426ECB6A80 /* MacDiskMapApp.swift */; };
+		B01B1754CC3BFD1889A6E562 /* DuplicatesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E02448E1E55204BC2E157E2F /* DuplicatesStore.swift */; };
 		BF0F7D0F5C8843FB9DED5B5B /* CompareSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F7F02F0FE59A61886169A6 /* CompareSession.swift */; };
 		C0EE1937FAA27C285C110B6F /* AboutView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2644C02816200111F0DA4B9 /* AboutView.swift */; };
 		CC32C6AB407E58C43CA015E8 /* SafetyViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17D8682822C2FED4D3FD86C9 /* SafetyViews.swift */; };
@@ -71,6 +73,8 @@
 		CEB8FF1BDBD79977B439D495 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppRemoval.swift; sourceTree = "<group>"; };
 		DAE09B48079B9A45B3130630 /* MacDiskMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacDiskMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		E02448E1E55204BC2E157E2F /* DuplicatesStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesStore.swift; sourceTree = "<group>"; };
+		E04B794459DC0AD21F112310 /* DuplicatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuplicatesView.swift; sourceTree = "<group>"; };
 		E2644C02816200111F0DA4B9 /* AboutView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutView.swift; sourceTree = "<group>"; };
 		E58D4E46B8310073EC3A554C /* IgnorePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IgnorePreferences.swift; sourceTree = "<group>"; };
 		EE1BED5EE8DBB4E7E7DCFFAF /* IOSViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSViews.swift; sourceTree = "<group>"; };
@@ -144,6 +148,7 @@
 				15A349B1E911B29C975DA949 /* AppsPageLayout.swift */,
 				B87606CA8908243509AAAA71 /* CompareView.swift */,
 				416A1F7A05119C738F03D046 /* ContentView.swift */,
+				E04B794459DC0AD21F112310 /* DuplicatesView.swift */,
 				2FE63597CE452E95901A2E9C /* IgnoreRulesView.swift */,
 				EE1BED5EE8DBB4E7E7DCFFAF /* IOSViews.swift */,
 				74D7AA02199016A6FB95FF8B /* OutlineView.swift */,
@@ -182,6 +187,7 @@
 				1EE2909CEA90AAC1AC3157CB /* AppModel.swift */,
 				D5CB8E79A16F7F0F0E49AF55 /* AppRemoval.swift */,
 				03F7F02F0FE59A61886169A6 /* CompareSession.swift */,
+				E02448E1E55204BC2E157E2F /* DuplicatesStore.swift */,
 				E58D4E46B8310073EC3A554C /* IgnorePreferences.swift */,
 				1EA0B5CDF4D6714D2595B408 /* IOSDevices.swift */,
 				BB743BEC802DA84556DD271C /* SafetyAppearance.swift */,
@@ -288,6 +294,8 @@
 				BF0F7D0F5C8843FB9DED5B5B /* CompareSession.swift in Sources */,
 				E3917E1183FC9A33D33779BE /* CompareView.swift in Sources */,
 				3BB7445F30E0C151FF23F9C1 /* ContentView.swift in Sources */,
+				B01B1754CC3BFD1889A6E562 /* DuplicatesStore.swift in Sources */,
+				8C35E07FFF5E07F9B323FBF4 /* DuplicatesView.swift in Sources */,
 				D5ED337F5A3948BEC1DD1F67 /* IOSDevices.swift in Sources */,
 				65A37BA50B76EAC4509C735D /* IOSViews.swift in Sources */,
 				37D27688154FEBB99B459C62 /* IgnorePreferences.swift in Sources */,

@@ -56,6 +56,14 @@ struct ContentView: View {
                 .help("Compare two folders, drives or phones (⇧⌘C)")
 
                 Button {
+                    model.showDuplicates()
+                } label: {
+                    Label("Duplicates", systemImage: "doc.on.doc")
+                }
+                .disabled(!model.canFindDuplicates)
+                .help("Find files with identical contents in this scan (⇧⌘D)")
+
+                Button {
                     if let node = model.actionTarget {
                         model.revealInFinder(node)
                     }
@@ -109,7 +117,7 @@ struct ContentView: View {
     /// sidebar as soon as Apps opens. Put it back; the user can hide it afterwards with the toggle.
     private func keepSidebarVisibleIfNeeded(_ mode: DetailMode) {
         switch mode {
-        case .androidApps, .iosApps, .vault:
+        case .androidApps, .iosApps, .vault, .duplicates:
             columnVisibility = .all
             Task { @MainActor in
                 if columnVisibility == .detailOnly {
@@ -144,6 +152,8 @@ struct DetailView: View {
                 CompareView(session: comparison)
             } else if model.detailMode == .vault {
                 VaultView(store: model.vault)
+            } else if let duplicates = model.currentDuplicates {
+                DuplicatesView(store: duplicates)
             } else {
                 browseBody
             }
