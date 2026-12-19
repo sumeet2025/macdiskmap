@@ -1,13 +1,11 @@
 import SwiftUI
 import MacDiskMapKit
 
-/// The Show menu in the summary header, right after Rescan: show everything, or only
+/// The Show menu in the toolbar, right after the Rescan icon: show everything, or only
 /// safe-to-clean items, check-first items, duplicates, large files, or one cleanup category.
-/// It also keeps the filter result up to date, even while Show is All.
+/// CleanupFilterEngineView keeps the filter result up to date.
 struct CleanupFilterMenu: View {
-    @EnvironmentObject private var model: AppModel
     @ObservedObject var session: ScanSession
-    let root: FileNode
 
     private static let mainChoices: [CleanupFilter] = [.all, .safeToClean, .checkFirst, .category(.duplicates), .category(.largeFiles)]
     private static let categoryChoices: [CleanupCategory] = CleanupCategory.allCases.filter { $0 != .duplicates && $0 != .largeFiles }
@@ -27,7 +25,22 @@ struct CleanupFilterMenu: View {
         .pickerStyle(.menu)
         .fixedSize()
         .help("Show only certain items in the tree and treemap. Nothing is changed or deleted.")
-        .task(id: taskID) { await recompute() }
+    }
+}
+
+/// Keeps the filter result for a scan up to date. It lives in the results view rather than in
+/// the toolbar menu, so it keeps running even if the Show menu is hidden or moved to the
+/// toolbar overflow.
+struct CleanupFilterEngineView: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject var session: ScanSession
+    let root: FileNode
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+            .task(id: taskID) { await recompute() }
     }
 
     private var duplicateStore: DuplicatesStore? {

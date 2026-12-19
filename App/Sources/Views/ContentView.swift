@@ -40,13 +40,12 @@ struct ContentView: View {
                     .help("Scan again (⌘R)")
                 }
 
-                Picker("Size", selection: $model.sizeMode) {
-                    ForEach(SizeMode.allCases, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
-                    }
+                if model.detailMode == .browse,
+                   let session = model.currentSession, session.result != nil,
+                   session.phone == nil, session.iosDeviceID == nil {
+                    CleanupFilterMenu(session: session)
+                        .id(ObjectIdentifier(session))
                 }
-                .pickerStyle(.segmented)
-                .help("Size on Disk is the space actually allocated on disk. File Size is the content length, which counts sparse files (Docker.raw, VM disks) and APFS clones at full size and can add up to more than the disk holds.")
 
                 Button {
                     model.chooseFoldersToCompare()
@@ -241,6 +240,12 @@ struct ResultsSplitView: View {
                 Divider()
             }
             results
+        }
+        .background {
+            if session.phone == nil && session.iosDeviceID == nil {
+                CleanupFilterEngineView(session: session, root: root)
+                    .id(ObjectIdentifier(session))
+            }
         }
     }
 
