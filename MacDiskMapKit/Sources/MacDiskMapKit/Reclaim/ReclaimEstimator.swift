@@ -44,11 +44,12 @@ public enum ReclaimEstimator {
         while let node = stack.popLast() {
             if isCancelled() { return nil }
             guard node.url.isFileURL, !node.isDuplicateHardLink else { continue }
-            let verdict = classifier.classify(node.url.path, remember: node.isDirectory)
+            let path = node.id
+            let verdict = classifier.classify(path, remember: false)
             switch verdict.level {
             case .safe:
                 let size = node.size(mode)
-                if size > 0 { items.append(ReclaimItem(path: node.url.path, size: size, why: verdict.why)) }
+                if size > 0 { items.append(ReclaimItem(path: path, size: size, why: verdict.why)) }
             case .protected where verdict.rule?.locked == true && verdict.rule?.scope == .tree:
                 continue // nothing under /System and friends can be green
             // "/" is locked but only the folder itself (.exact), so its children are still checked.
