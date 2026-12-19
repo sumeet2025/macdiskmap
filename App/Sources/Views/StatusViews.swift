@@ -44,8 +44,17 @@ struct ScanProgressOverlay: View {
                 .font(.headline)
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Text("\(model.progress.itemsScanned.formatted()) items · \(SizeFormatter.string(model.progress.allocatedBytes))")
-                .monospacedDigit()
+            HStack(spacing: 6) {
+                Text("\(model.progress.itemsScanned.formatted()) items · \(SizeFormatter.string(model.progress.allocatedBytes))")
+                if let startedAt = model.scanStartedAt {
+                    Text("·")
+                        .foregroundStyle(.secondary)
+                    ScanElapsedText(startedAt: startedAt)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .monospacedDigit()
             Text(model.progress.currentPath)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -180,6 +189,32 @@ struct WelcomeView: View {
     }
 }
 
+/// "Elapsed 0:14" (or "Elapsed 1:05:12"), refreshed once a second while a scan runs.
+struct ScanElapsedText: View {
+    let startedAt: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: startedAt, by: 1)) { context in
+            Text("Elapsed \(ScanElapsedFormatter.string(context.date.timeIntervalSince(startedAt)))")
+                .monospacedDigit()
+        }
+    }
+}
+
+/// Formats an elapsed time as m:ss, or h:mm:ss once it passes an hour.
+enum ScanElapsedFormatter {
+    static func string(_ interval: TimeInterval) -> String {
+        let total = max(0, Int(interval.rounded(.down)))
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let seconds = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, seconds)
+        }
+        return String(format: "%d:%02d", minutes, seconds)
+    }
+}
+
 /// Thin progress strip shown while rescanning, above the previous results.
 struct ScanProgressStrip: View {
     @EnvironmentObject private var model: AppModel
@@ -194,6 +229,11 @@ struct ScanProgressStrip: View {
             Text("\(model.progress.itemsScanned.formatted()) items · \(SizeFormatter.string(model.progress.allocatedBytes))")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
+            if let startedAt = model.scanStartedAt {
+                ScanElapsedText(startedAt: startedAt)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button("Cancel") { model.cancelScan() }
                 .controlSize(.small)
@@ -278,12 +318,6 @@ struct ScanSummaryHeader: View {
                     .foregroundStyle(.secondary)
                     .help(date.formatted(date: .abbreviated, time: .standard))
             }
-            Button {
-                model.rescan()
-            } label: {
-                Label("Rescan", systemImage: "arrow.clockwise")
-            }
-            .disabled(model.isScanning || model.scanRoot == nil)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
@@ -298,18 +332,39 @@ struct ScanSummaryHeader: View {
     }
 }
 
-/// Confirmation before Move to Trash or a permanent phone delete. Nothing is removed until this is confirmed.
+/// Confirmation before a delete. Mac items go to the Vault unless another option is picked under
+/// More Options; phone items are deleted for good. Nothing is removed until this is confirmed.
 struct DeletionConfirmationSheet: View {
     let plan: DeletionPlan
     let sourceName: String
+    @Binding var mode: DeletionMode
+    var retention: VaultRetention = .standard
+    /// Safety verdicts by item ID, for Mac items.
+    var verdicts: [String: SafetyVerdict] = [:]
     let onCancel: () -> Void
     let onConfirm: () -> Void
+
+    @State private var showsOptions = false
+    @State private var confirmingPermanent = false
+    @State private var acknowledgedProtected = false
+
+    private var risky: [(name: String, verdict: SafetyVerdict)] {
+        plan.items.compactMap { item -> (name: String, verdict: SafetyVerdict)? in
+            guard let verdict = verdicts[item.id], verdict.level == .protected || verdict.level == .checkFirst else { return nil }
+            return (item.entry.relativePath.isEmpty ? item.entry.name : item.entry.relativePath, verdict)
+        }
+        .sorted { $0.verdict.level > $1.verdict.level }
+    }
+
+    private var needsAcknowledgement: Bool {
+        verdicts.values.contains { $0.level == .protected } && !acknowledgedProtected
+    }
 
     var body: some View {
         let phone = plan.phoneCount > 0 && plan.macCount == 0
         let mixed = plan.phoneCount > 0 && plan.macCount > 0
         VStack(alignment: .leading, spacing: 12) {
-            Text(phone ? "Delete \(countLabel) from the phone?" : "Move \(countLabel) to the Trash?")
+            Text(title(phone: phone))
                 .font(.title3.weight(.semibold))
             Text("From “\(sourceName)”.")
                 .foregroundStyle(.secondary)
@@ -324,14 +379,26 @@ struct DeletionConfirmationSheet: View {
             }
             if phone || mixed {
                 Label(phone
-                      ? "A phone has no Trash. This permanently deletes the items and can't be undone."
-                      : "Items on the phone will be permanently deleted (a phone has no Trash). Items on the Mac go to the Trash.",
+                      ? "A phone has no Trash or Vault. This permanently deletes the items and can't be undone."
+                      : "Items on the phone will be permanently deleted (a phone has no Trash). Items on the Mac go to the Vault.",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("You can restore them from the Trash later.")
-                    .foregroundStyle(.secondary)
+                modeExplanation
+                DisclosureGroup("More options", isExpanded: $showsOptions) {
+                    Picker("Delete by", selection: $mode) {
+                        Text("Move to the Vault (can be undone)").tag(DeletionMode.vault)
+                        Text("Move to the Trash").tag(DeletionMode.trash)
+                        Text("Delete immediately (can't be undone)").tag(DeletionMode.permanent)
+                    }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                    .padding(.top, 4)
+                }
+            }
+            if !risky.isEmpty {
+                DeletionSafetySummary(risky: risky, acknowledged: $acknowledgedProtected)
             }
             DisclosureGroup("Items (\(plan.items.count.formatted()))") {
                 ScrollView {
@@ -340,6 +407,9 @@ struct DeletionConfirmationSheet: View {
                             HStack {
                                 Image(systemName: item.isDirectory ? "folder" : "doc")
                                     .foregroundStyle(.secondary)
+                                if let verdict = verdicts[item.id] {
+                                    SafetyDot(verdict: verdict, size: 11, followsBadgeSize: false)
+                                }
                                 Text(item.entry.relativePath.isEmpty ? item.entry.name : item.entry.relativePath)
                                     .lineLimit(1)
                                     .truncationMode(.middle)
@@ -358,12 +428,58 @@ struct DeletionConfirmationSheet: View {
                 Spacer()
                 Button("Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                Button(phone ? "Delete" : "Move to Trash", action: onConfirm)
-                    .keyboardShortcut(.defaultAction)
+                if !phone && mode == .permanent {
+                    Button("Delete Immediately…") { confirmingPermanent = true }
+                        .tint(.red)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(needsAcknowledgement)
+                } else {
+                    Button(confirmLabel(phone: phone), action: onConfirm)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(needsAcknowledgement)
+                }
             }
         }
         .padding(20)
         .frame(width: 520)
+        .alert("Delete \(countLabel) permanently?", isPresented: $confirmingPermanent) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete Immediately", role: .destructive, action: onConfirm)
+        } message: {
+            Text("They skip the Vault and the Trash, so they can't be put back.")
+        }
+    }
+
+    @ViewBuilder
+    private var modeExplanation: some View {
+        switch mode {
+        case .vault:
+            Text(retention == .never
+                 ? "You can put them back from the Vault in the sidebar until you empty it."
+                 : "You can put them back from the Vault in the sidebar for \(retention.title). After that they're deleted for good.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .trash:
+            Text("You can restore them from the Trash later.")
+                .foregroundStyle(.secondary)
+        case .permanent:
+            Label("They'll be deleted right away and can't be put back.", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+        }
+    }
+
+    private func title(phone: Bool) -> String {
+        if phone { return "Delete \(countLabel) from the phone?" }
+        switch mode {
+        case .vault: return "Move \(countLabel) to the Vault?"
+        case .trash: return "Move \(countLabel) to the Trash?"
+        case .permanent: return "Delete \(countLabel) immediately?"
+        }
+    }
+
+    private func confirmLabel(phone: Bool) -> String {
+        if phone { return "Delete" }
+        return mode == .trash ? "Move to Trash" : "Move to Vault"
     }
 
     private var countLabel: String {

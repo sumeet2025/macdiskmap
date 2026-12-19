@@ -166,6 +166,137 @@ final class ScannerTests: XCTestCase {
         }
     }
 
+    /// Collects progress callbacks from the scanner's worker threads.
+    final class ProgressLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var reports: [ScanProgress] = []
+        private var finished = false
+
+        func record(_ progress: ScanProgress) {
+            lock.lock(); defer { lock.unlock() }
+            reports.append(progress)
+        }
+
+        func markFinished() {
+            lock.lock(); defer { lock.unlock() }
+            finished = true
+        }
+
+        /// Reports that arrived while the scan was still running and already counted items.
+        var liveReportsWithItems: [ScanProgress] {
+            lock.lock(); defer { lock.unlock() }
+            return reports.filter { $0.filesScanned > 0 || $0.directoriesScanned > 1 }
+        }
+
+        var count: Int {
+            lock.lock(); defer { lock.unlock() }
+            return reports.count
+        }
+
+        var allReports: [ScanProgress] {
+            lock.lock(); defer { lock.unlock() }
+            return reports
+        }
+
+        var isFinished: Bool {
+            lock.lock(); defer { lock.unlock() }
+            return finished
+        }
+    }
+
+    func testProgressReportsItemsWhileScanning() async throws {
+        for i in 0..<3000 {
+            try write("d\(i % 30)/e\(i % 6)/f\(i).bin", bytes: 1000)
+        }
+        let log = ProgressLog()
+        let result = try await DiskScanner().scan(root: temp) { progress in
+            log.record(progress)
+        }
+        log.markFinished()
+        XCTAssertEqual(result.root.fileCount, 3000)
+        XCTAssertGreaterThan(log.count, 0, "progress should be reported during the scan")
+        XCTAssertFalse(log.liveReportsWithItems.isEmpty, "progress should include counted items before the scan ends")
+    }
+
+    func testProgressIsReportedWhileListingOneLargeDirectory() async throws {
+        // One flat folder with thousands of files and no subfolders. Progress used to be
+        // reported only after the whole folder was listed, so the counters froze meanwhile.
+        let fileCount = 5000
+        for i in 0..<fileCount {
+            try write("flat/f\(i).bin", bytes: 1000)
+        }
+        let root = temp.appendingPathComponent("flat", isDirectory: true)
+        let log = ProgressLog()
+        let result = try await DiskScanner().scan(root: root) { progress in
+            log.record(progress)
+        }
+        XCTAssertEqual(result.root.fileCount, fileCount)
+        XCTAssertEqual(result.progress.filesScanned, fileCount)
+        XCTAssertEqual(result.progress.directoriesScanned, 1)
+
+        // Reports that counted files while the folder itself had not finished yet.
+        let midDirectory = log.allReports.filter { $0.filesScanned > 0 && $0.directoriesScanned == 0 }
+        XCTAssertFalse(midDirectory.isEmpty, "progress should be reported before the large folder finishes")
+        XCTAssertTrue(midDirectory.contains { $0.allocatedBytes > 0 }, "mid-folder progress should include bytes")
+        XCTAssertTrue(midDirectory.contains { $0.filesScanned < fileCount }, "mid-folder progress should be partial")
+        XCTAssertTrue(midDirectory.allSatisfy { $0.currentPath == root.path }, "the folder being listed should be shown")
+    }
+
+    func testProgressIsDeliveredToTheCallerWhileTheCooperativePoolIsBusy() async throws {
+        // Progress used to be handed to the UI through Swift concurrency tasks. Those tasks share
+        // the cooperative thread pool with everything else, so keep every cooperative thread busy
+        // here and check that the scan still reports progress and finishes promptly.
+        for i in 0..<3000 {
+            try write("d\(i % 30)/e\(i % 6)/f\(i).bin", bytes: 1000)
+        }
+        let cores = max(2, ProcessInfo.processInfo.activeProcessorCount)
+        let release = DispatchSemaphore(value: 0)
+        let busy = DispatchGroup()
+        for _ in 0..<(cores * 2) {
+            busy.enter()
+            Thread.detachNewThread {
+                release.wait()
+                busy.leave()
+            }
+        }
+        defer {
+            for _ in 0..<(cores * 2) { release.signal() }
+        }
+
+        let log = ProgressLog()
+        let root = temp!
+        let started = Date()
+        let result = try await DiskScanner().scan(root: root) { progress in
+            log.record(progress)
+        }
+        let elapsed = Date().timeIntervalSince(started)
+        XCTAssertEqual(result.root.fileCount, 3000)
+        XCTAssertGreaterThan(log.count, 0)
+        XCTAssertLessThan(elapsed, 20, "scan took \(elapsed)s")
+    }
+
+    func testCancellationDuringScanReturnsPromptly() async throws {
+        for i in 0..<20000 {
+            try write("d\(i % 100)/e\(i % 10)/f\(i).bin", bytes: 10)
+        }
+        let root = temp!
+        let started = expectation(description: "scan reported progress")
+        started.assertForOverFulfill = false
+        let task = Task {
+            try await DiskScanner().scan(root: root) { _ in started.fulfill() }
+        }
+        await fulfillment(of: [started], timeout: 10)
+        let cancelledAt = Date()
+        task.cancel()
+        do {
+            _ = try await task.value
+            // The scan may finish just before the cancellation arrives.
+        } catch is CancellationError {
+        }
+        let delay = Date().timeIntervalSince(cancelledAt)
+        XCTAssertLessThan(delay, 5, "cancelling took \(delay)s")
+    }
+
     func testParallelAndSerialGiveSameTotals() async throws {
         for i in 0..<300 {
             try write("d\(i % 15)/e\(i % 4)/f\(i).bin", bytes: 1000 + i)

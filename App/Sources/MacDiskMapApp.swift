@@ -1,4 +1,5 @@
 import SwiftUI
+import MacDiskMapKit
 
 @main
 struct MacDiskMapApp: App {
@@ -28,7 +29,7 @@ struct MacDiskMapApp: App {
                     model.chooseFoldersToCompare()
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
-                Button("Move to Trash…") {
+                Button("Delete…") {
                     if let comparison = model.currentComparison {
                         model.beginDeletion(comparison, fromLeft: true)
                     } else {
@@ -44,6 +45,18 @@ struct MacDiskMapApp: App {
                     .disabled(!model.canQuickLook && !QuickLookController.shared.isShowing)
                 Divider()
                 Toggle("Show Disk Images", isOn: $model.showDiskImages)
+                Toggle("Show Safety Colours", isOn: $model.showsSafetyColours)
+                Divider()
+                Picker("Size", selection: $model.sizeMode) {
+                    ForEach(SizeMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.inline)
+                Divider()
+                Button("Find Duplicates") { model.showDuplicates() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+                    .disabled(!model.canFindDuplicates)
             }
         }
 
@@ -51,6 +64,10 @@ struct MacDiskMapApp: App {
             AboutView()
         }
         .windowResizability(.contentSize)
+
+        Settings {
+            SettingsView()
+        }
     }
 }
 

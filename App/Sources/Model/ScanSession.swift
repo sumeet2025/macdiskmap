@@ -18,13 +18,42 @@ final class ScanSession: ObservableObject, Identifiable {
     @Published var progress = ScanProgress()
     /// When the last completed scan finished.
     @Published var scannedAt: Date?
+    /// When the current (or most recent) scan of this session started, for the elapsed timer.
+    @Published var scanStartedAt: Date?
 
     /// The folder whose children the treemap shows.
     @Published var focusID: String?
     /// Selected item in the outline / treemap.
     @Published var selectedIDs: Set<String> = []
+    /// What the Show menu shows for this scan. Only used for local Mac scans.
+    @Published var cleanupFilter: CleanupFilter = .all
+    /// The applied filter, or nil when showing everything (or while a Duplicates filter waits for a search).
+    @Published var cleanupResult: CleanupFilterResult?
+    /// True while the filter is being worked out.
+    @Published var cleanupFilterWorking = false
+
     /// Bumped whenever the tree is re-sorted so views refresh (FileNode is a class).
     @Published var treeRevision = 0
+
+    /// The safe-to-clean items worked out for the reclaim card, kept so switching to another
+    /// drive and back doesn't work them out again.
+    @Published var cachedSafeItems: [ReclaimItem]?
+    /// The `treeRevision` and size mode the cached items were worked out for.
+    var cachedSafeItemsRevision: Int?
+    var cachedSafeItemsSizeMode: SizeMode?
+    /// The revision and size mode a safe-to-clean check is currently running for, so a second
+    /// card for the same scan doesn't start it again.
+    var safeItemsInProgress: String?
+
+    func safeItemsCacheKey(sizeMode: SizeMode) -> String {
+        "\(treeRevision)|\(sizeMode.rawValue)"
+    }
+
+    /// The cached safe-to-clean items, if they match the current tree and size mode.
+    func cachedSafeItems(sizeMode: SizeMode) -> [ReclaimItem]? {
+        guard let cachedSafeItems, cachedSafeItemsRevision == treeRevision, cachedSafeItemsSizeMode == sizeMode else { return nil }
+        return cachedSafeItems
+    }
 
     var task: Task<Void, Never>?
     var generation = 0

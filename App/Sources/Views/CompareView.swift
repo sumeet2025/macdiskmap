@@ -45,6 +45,9 @@ struct CompareView: View {
                 DeletionConfirmationSheet(
                     plan: plan,
                     sourceName: session.deletionFromLeft ? session.leftName : session.rightName,
+                    mode: $model.deletionMode,
+                    retention: model.vault.retention,
+                    verdicts: model.safetyVerdicts(for: plan),
                     onCancel: { model.cancelPendingDeletion(session) },
                     onConfirm: { model.confirmDeletion(session) }
                 )
@@ -372,11 +375,11 @@ private struct CompareToolbar: View {
             Button("Delete Left") { model.beginDeletion(session, fromLeft: true) }
                 .keyboardShortcut(.delete, modifiers: [.command, .shift])
                 .disabled(!canAct)
-                .help("Delete the selected items from the left side (⇧⌘⌫). Phone items are permanently removed; Mac items go to the Trash.")
+                .help("Delete the selected items from the left side (⇧⌘⌫). Phone items are permanently removed; Mac items go to the Vault.")
             Button("Delete Right") { model.beginDeletion(session, fromLeft: false) }
                 .keyboardShortcut(.delete, modifiers: [.command, .option])
                 .disabled(!canAct)
-                .help("Delete the selected items from the right side (⌥⌘⌫). Phone items are permanently removed; Mac items go to the Trash.")
+                .help("Delete the selected items from the right side (⌥⌘⌫). Phone items are permanently removed; Mac items go to the Vault.")
             Divider().frame(height: 18)
             transferButton(.move, .rightToLeft)
             transferButton(.copy, .rightToLeft)
@@ -535,11 +538,11 @@ private struct CompareRowsView: View {
         Button("Quick Look") { quickLook(row) }
             .disabled(!((row.node.left?.isLocal ?? false) || (row.node.right?.isLocal ?? false)))
         Divider()
-        Button(session.left?.isPhone == true ? "Delete from Left (Phone)…" : "Move Left to Trash…") {
+        Button(session.left?.isPhone == true ? "Delete from Left (Phone)…" : "Delete from Left…") {
             actDelete(row, fromLeft: true)
         }
         .disabled(!hasLeft)
-        Button(session.right?.isPhone == true ? "Delete from Right (Phone)…" : "Move Right to Trash…") {
+        Button(session.right?.isPhone == true ? "Delete from Right (Phone)…" : "Delete from Right…") {
             actDelete(row, fromLeft: false)
         }
         .disabled(!hasRight)

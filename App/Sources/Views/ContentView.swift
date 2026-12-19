@@ -19,6 +19,13 @@ struct ContentView: View {
         .navigationTitle(navigationTitle)
         .toolbar {
             ToolbarItemGroup {
+                if model.detailMode == .browse,
+                   let session = model.currentSession, session.result != nil,
+                   session.phone == nil, session.iosDeviceID == nil {
+                    CleanupFilterMenu(session: session)
+                        .id(ObjectIdentifier(session))
+                }
+
                 Button {
                     model.chooseFolderAndScan()
                 } label: {
@@ -43,20 +50,20 @@ struct ContentView: View {
                     .help("Scan again (⌘R)")
                 }
 
-                Picker("Size", selection: $model.sizeMode) {
-                    ForEach(SizeMode.allCases, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .help("Size on Disk is the space actually allocated on disk. File Size is the content length, which counts sparse files (Docker.raw, VM disks) and APFS clones at full size and can add up to more than the disk holds.")
-
                 Button {
                     model.chooseFoldersToCompare()
                 } label: {
                     Label("Compare Folders…", systemImage: "arrow.left.arrow.right")
                 }
                 .help("Compare two folders, drives or phones (⇧⌘C)")
+
+                Button {
+                    model.showDuplicates()
+                } label: {
+                    Label("Duplicates", systemImage: "doc.on.doc")
+                }
+                .disabled(!model.canFindDuplicates)
+                .help("Find files with identical contents in this scan (⇧⌘D)")
 
                 Button {
                     if let node = model.actionTarget {
@@ -72,10 +79,10 @@ struct ContentView: View {
                     Button {
                         model.beginBrowseDeletion()
                     } label: {
-                        Label(model.isShowingPhone ? "Delete" : "Move to Trash", systemImage: "trash")
+                        Label("Delete", systemImage: "trash")
                     }
                     .disabled(model.selectedIDs.isEmpty || model.isScanning || model.phase != .finished || model.browseDeletionRunning || model.isShowingIOS)
-                    .help(model.isShowingPhone ? "Permanently delete the selected items from the phone (⌘⌫)" : "Move the selected items to the Trash (⌘⌫)")
+                    .help(model.isShowingPhone ? "Permanently delete the selected items from the phone (⌘⌫)" : "Move the selected items to the Vault, where you can put them back (⌘⌫)")
                     .keyboardShortcut(.delete, modifiers: .command)
                 }
             }
@@ -84,6 +91,9 @@ struct ContentView: View {
             if let plan = model.pendingBrowseDeletion {
                 DeletionConfirmationSheet(plan: plan,
                                           sourceName: model.currentSession?.displayName ?? "this location",
+                                          mode: $model.deletionMode,
+                                          retention: model.vault.retention,
+                                          verdicts: model.safetyVerdicts(for: plan),
                                           onCancel: { model.cancelBrowseDeletion() },
                                           onConfirm: { model.confirmBrowseDeletion() })
             }
@@ -97,6 +107,7 @@ struct ContentView: View {
                 model.refreshVolumes()
                 model.android.start()
                 model.ios.start()
+                model.vault.start()
             }
         }
         .onChange(of: model.detailMode) { _, mode in
@@ -108,7 +119,7 @@ struct ContentView: View {
     /// sidebar as soon as Apps opens. Put it back; the user can hide it afterwards with the toggle.
     private func keepSidebarVisibleIfNeeded(_ mode: DetailMode) {
         switch mode {
-        case .androidApps, .iosApps:
+        case .androidApps, .iosApps, .vault, .duplicates:
             columnVisibility = .all
             Task { @MainActor in
                 if columnVisibility == .detailOnly {
@@ -141,10 +152,23 @@ struct DetailView: View {
                 IOSDeviceOverviewView(store: model.ios, udid: udid)
             } else if case .compare = model.detailMode, let comparison = model.currentComparison {
                 CompareView(session: comparison)
+            } else if model.detailMode == .vault {
+                VaultView(store: model.vault)
+            } else if let duplicates = model.currentDuplicates {
+                DuplicatesView(store: duplicates)
             } else {
                 browseBody
             }
         }
+        .overlay(alignment: .bottom) {
+            if let undo = model.undoDeletion {
+                UndoDeletionBanner(undo: undo)
+                    .padding(.bottom, 44)
+                    .padding(.horizontal, 16)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: model.undoDeletion)
     }
 
     @ViewBuilder
@@ -178,6 +202,11 @@ struct DetailView: View {
             case .finished:
                 if let session = model.currentSession, let result = session.result {
                     ScanSummaryHeader()
+                    if session.phone == nil && session.iosDeviceID == nil {
+                        Divider()
+                        ReclaimCard(session: session, root: result.root)
+                        Divider()
+                    }
                     FullDiskAccessBanner(
                         permissionDeniedCount: result.permissionDeniedCount
                     )
@@ -208,6 +237,22 @@ struct ResultsSplitView: View {
     let root: FileNode
 
     var body: some View {
+        VStack(spacing: 0) {
+            if session.phone == nil && session.iosDeviceID == nil && session.cleanupFilter.isActive {
+                CleanupFilterBar(session: session)
+                Divider()
+            }
+            results
+        }
+        .background {
+            if session.phone == nil && session.iosDeviceID == nil {
+                CleanupFilterEngineView(session: session, root: root)
+                    .id(ObjectIdentifier(session))
+            }
+        }
+    }
+
+    private var results: some View {
         HSplitView {
             OutlineView(session: session, root: root)
                 .frame(minWidth: 380)
@@ -216,9 +261,19 @@ struct ResultsSplitView: View {
                     BreadcrumbBar(session: session, focus: focus)
                     Divider()
                     TreemapView(session: session, focus: focus)
+                    if showsSafety {
+                        Divider()
+                        SafetyLegend()
+                    }
                 }
             }
             .frame(minWidth: 320)
         }
+        .environment(\.safetyClassifier, showsSafety ? model.safety : nil)
+    }
+
+    /// Safety rules describe Mac paths, so phones get no colours.
+    private var showsSafety: Bool {
+        model.showsSafetyColours && session.phone == nil && session.iosDeviceID == nil
     }
 }

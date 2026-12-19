@@ -22,11 +22,12 @@ enum SidebarItem: Hashable {
     case iosDevice(String) // an iPhone/iPad's storage overview, by UDID
     case iosApps(String) // an iPhone/iPad's Apps view, by UDID
     case iosCamera(String) // an iPhone/iPad's Camera Roll scan, by IOSDeviceEntry.cameraSessionKey
+    case vault // deleted items waiting to be purged
 
     var scanPath: String? {
         switch self {
         case .volume(let path), .folder(let path): return path
-        case .compare, .android, .androidApps, .iosDevice, .iosApps, .iosCamera: return nil
+        case .compare, .android, .androidApps, .iosDevice, .iosApps, .iosCamera, .vault: return nil
         }
     }
 
@@ -35,7 +36,7 @@ enum SidebarItem: Hashable {
         switch self {
         case .volume(let path), .folder(let path): return URL(fileURLWithPath: path).standardizedFileURL.path // AppModel.key(forPath:)
         case .android(let key), .iosCamera(let key): return key
-        case .compare, .androidApps, .iosDevice, .iosApps: return nil
+        case .compare, .androidApps, .iosDevice, .iosApps, .vault: return nil
         }
     }
 }
@@ -47,6 +48,8 @@ enum DetailMode: Equatable {
     case androidApps(String) // phone key
     case iosOverview(String) // UDID
     case iosApps(String) // UDID
+    case vault
+    case duplicates(String) // scan session key
 }
 
 @MainActor
@@ -78,6 +81,10 @@ final class AppModel: ObservableObject {
 
     @Published var pendingBrowseDeletion: DeletionPlan?
     @Published var browseDeletionRunning = false
+    /// How the delete being confirmed removes Mac items. Reset to the vault for every new delete.
+    @Published var deletionMode: DeletionMode = .vault
+    /// Offered right after a delete into the vault.
+    @Published var undoDeletion: UndoDeletion?
     @Published var showingUnreadablePaths = false
 
     @Published var fullDiskAccessGranted = true
@@ -87,6 +94,17 @@ final class AppModel: ObservableObject {
     }
 
     var diskImageVolumes: [VolumeInfo] { volumes.filter(\.isDiskImage) }
+
+    /// Red, amber and green dots in the tree and treemap.
+    @Published var showsSafetyColours = UserDefaults.standard.object(forKey: AppModel.showsSafetyColoursKey) as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsSafetyColours, forKey: AppModel.showsSafetyColoursKey) }
+    }
+    private static let showsSafetyColoursKey = "MacDiskMap.showsSafetyColours"
+    /// Built-in rules for what's safe to delete.
+    let safety = SafetyClassifier()
+    /// Duplicate searches, by scan session key.
+    @Published private(set) var duplicateStores: [String: DuplicatesStore] = [:]
+    private var duplicateObservers: [String: AnyCancellable] = [:]
 
     private static let showDiskImagesKey = "MacDiskMap.showDiskImages"
     private static let legacyShowDiskImagesKey = "SpaceMap.showDiskImages"
@@ -101,6 +119,9 @@ final class AppModel: ObservableObject {
     /// iPhones and iPads connected over USB (usbmuxd). Read-only.
     let ios: IOSDeviceStore
     private var iosObserver: AnyCancellable?
+    /// Deleted Mac items, kept for a while so they can be put back.
+    let vault: VaultStore
+    private var vaultObserver: AnyCancellable?
 
     init() {
         let saved = UserDefaults.standard.stringArray(forKey: chosenFoldersDefaultsKey)
@@ -113,10 +134,21 @@ final class AppModel: ObservableObject {
         chosenFolders = saved.map { URL(fileURLWithPath: $0, isDirectory: true) }
         android = AndroidDeviceStore()
         ios = IOSDeviceStore()
-        androidObserver = android.objectWillChange
+        vault = VaultStore()
+        vaultObserver = vault.objectWillChange
             .sink { [weak self] _ in
                 let model = self
                 Task { @MainActor in
+                    model?.objectWillChange.send()
+                }
+            }
+        androidObserver = android.objectWillChange
+            .sink { [weak self] _ in
+                let model = self
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -126,7 +158,10 @@ final class AppModel: ObservableObject {
         iosObserver = ios.objectWillChange
             .sink { [weak self] _ in
                 let model = self
-                Task { @MainActor in
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -185,6 +220,7 @@ final class AppModel: ObservableObject {
     var phase: ScanPhase { currentSession?.phase ?? .idle }
     var result: ScanResult? { currentSession?.result }
     var progress: ScanProgress { currentSession?.progress ?? ScanProgress() }
+    var scanStartedAt: Date? { currentSession?.scanStartedAt }
 
     /// The mounted volume that contains the current scan root (longest matching mount path).
     var currentVolume: VolumeInfo? {
@@ -249,6 +285,9 @@ final class AppModel: ObservableObject {
         case .iosApps(let udid):
             detailMode = .iosApps(udid)
             ios.loadApps(udid)
+        case .vault:
+            detailMode = .vault
+            vault.refresh()
         case .iosCamera(let key):
             detailMode = .browse
             if let session = sessions[key] {
@@ -271,7 +310,10 @@ final class AppModel: ObservableObject {
                 // Defer so a session change that happens during a view update (for example a
                 // Table writing its selection) doesn't publish AppModel in the same turn.
                 let model = self
-                Task { @MainActor in
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -281,7 +323,10 @@ final class AppModel: ObservableObject {
         comparisonObservers[comparison.id] = comparison.objectWillChange
             .sink { [weak self] _ in
                 let model = self
-                Task { @MainActor in
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -305,6 +350,7 @@ final class AppModel: ObservableObject {
         session.generation += 1
         let generation = session.generation
         session.progress = ScanProgress()
+        session.scanStartedAt = Date()
         session.phase = .scanning
 
         let sort = self.sort
@@ -314,9 +360,12 @@ final class AppModel: ObservableObject {
         let phoneTarget = phone.flatMap { android.scanTarget(for: $0) }
         let iosDevice = session.iosDeviceID
         let iosService = ios.service
-        // Progress callbacks run on scanner worker threads and are @Sendable. Don't capture
-        // weak self / weak session (those bindings are `var`) in that closure — yield into
-        // a Sendable AsyncStream and hop back to the main actor to mutate the session.
+        // Progress callbacks run on scanner worker threads. Hand the latest value to the main
+        // queue directly (coalesced, so at most one update is queued) instead of going through
+        // a Swift concurrency task, which can be starved while the scan keeps the CPU busy.
+        let progressRelay = MainQueueRelay<ScanProgress> { [weak self] progress in
+            self?.applyScanProgress(to: session, generation: generation, progress: progress)
+        }
         session.task = Task { @MainActor [weak self] in
             let model = self
             defer {
@@ -326,43 +375,43 @@ final class AppModel: ObservableObject {
                                                  message: "The scan ended unexpectedly.")
                 }
             }
-            let (stream, continuation) = AsyncStream<ScanProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            let consumeProgress = Task { @MainActor in
-                for await progress in stream {
-                    model?.applyScanProgress(to: session, generation: generation, progress: progress)
-                }
-            }
-            defer { continuation.finish() }
             do {
                 let scanResult: ScanResult
                 if let phone {
                     guard let target = phoneTarget else { throw MTPError.notConnected }
                     scanResult = try await target.0.scan(storage: target.1, deviceKey: phone.phoneKey) { progress in
-                        continuation.yield(progress)
+                        progressRelay.post(progress)
                     }.result
                     model?.android.refreshStorages(phone.phoneKey)
                 } else if let iosDevice {
                     scanResult = try await IOSDeviceStore.scanCameraRoll(service: iosService, udid: iosDevice, rootURL: url) { progress in
-                        continuation.yield(progress)
+                        progressRelay.post(progress)
                     }
                 } else {
                     scanResult = try await DiskScanner().scan(root: url, options: IgnorePreferences.scanOptions()) { progress in
-                        continuation.yield(progress)
+                        progressRelay.post(progress)
                     }
                 }
-                continuation.finish()
-                await consumeProgress.value
-                model?.finishScan(session, generation: generation, result: scanResult, sort: sort, mode: mode)
+                // Sorting millions of nodes takes a moment; do it off the main thread so the
+                // window doesn't freeze at the end of a large scan.
+                await Self.sortInBackground(scanResult.root, sort: sort, mode: mode)
+                model?.finishScan(session, generation: generation, result: scanResult)
             } catch is CancellationError {
-                continuation.finish()
-                await consumeProgress.value
                 // Keep showing the previous result if there is one.
                 model?.finishScanInterrupted(session, generation: generation, cancelled: true, message: nil)
             } catch {
                 let message = error.localizedDescription
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishScanInterrupted(session, generation: generation, cancelled: false, message: message)
+            }
+        }
+    }
+
+    /// Sorts a finished tree on a background GCD queue so large trees don't freeze the main thread.
+    nonisolated private static func sortInBackground(_ root: FileNode, sort: FileNodeSort, mode: SizeMode) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                root.sortRecursively(sort, mode: mode)
+                continuation.resume()
             }
         }
     }
@@ -372,9 +421,9 @@ final class AppModel: ObservableObject {
         session.progress = progress
     }
 
-    private func finishScan(_ session: ScanSession, generation: Int, result: ScanResult, sort: FileNodeSort, mode: SizeMode) {
+    /// Shows a finished scan whose tree has already been sorted (see `sortInBackground`).
+    private func finishScan(_ session: ScanSession, generation: Int, result: ScanResult) {
         guard session.generation == generation else { return }
-        result.root.sortRecursively(sort, mode: mode)
         session.result = result
         session.progress = result.progress
         session.scannedAt = Date()
@@ -542,7 +591,7 @@ extension AppModel {
         case .android(let key):
             guard let ref = android.ref(forSessionKey: key) else { return nil }
             return CompareEndpoint.phone(ref)
-        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera:
+        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera, .vault:
             return nil
         }
     }
@@ -684,7 +733,7 @@ extension AppModel {
         }
         guard let session = sessions[key], session.phase != .scanning else { return }
         session.generation += 1
-        finishScan(session, generation: session.generation, result: result, sort: sort, mode: sizeMode)
+        finishScan(session, generation: session.generation, result: result)
     }
 
     /// Reads both sides (using recent scans where there are some) and compares them. `rescan` names
@@ -713,21 +762,25 @@ extension AppModel {
 
         session.task = Task { @MainActor [weak self] in
             let model = self
-            let (stream, continuation) = AsyncStream<CompareUpdate>.makeStream(bufferingPolicy: .bufferingNewest(8))
-            let consumeProgress = Task { @MainActor in
-                for await update in stream {
-                    model?.applyCompareUpdate(to: session, generation: generation, update: update)
-                }
+            // Delivered straight to the main queue (one relay per kind of update, so a left-side
+            // update never replaces a right-side one), not through a Swift concurrency task.
+            let leftRelay = MainQueueRelay<ScanProgress> { [weak self] progress in
+                self?.applyCompareUpdate(to: session, generation: generation, update: .left(progress))
             }
-            defer { continuation.finish() }
+            let rightRelay = MainQueueRelay<ScanProgress> { [weak self] progress in
+                self?.applyCompareUpdate(to: session, generation: generation, update: .right(progress))
+            }
+            let compareRelay = MainQueueRelay<CompareProgress> { [weak self] progress in
+                self?.applyCompareUpdate(to: session, generation: generation, update: .compare(progress))
+            }
             do {
                 async let leftLoad = Self.loadSide(endpoint: left, cachedRoot: leftCached?.root,
                                                    phoneConnection: leftPhone?.0, phoneStorage: leftPhone?.1) { progress in
-                    continuation.yield(.left(progress))
+                    leftRelay.post(progress)
                 }
                 async let rightLoad = Self.loadSide(endpoint: right, cachedRoot: rightCached?.root,
                                                     phoneConnection: rightPhone?.0, phoneStorage: rightPhone?.1) { progress in
-                    continuation.yield(.right(progress))
+                    rightRelay.post(progress)
                 }
                 let leftLoaded = try await leftLoad
                 let rightLoaded = try await rightLoad
@@ -736,27 +789,27 @@ extension AppModel {
                 let leftTree = leftLoaded.scan != nil ? leftLoaded.root.snapshot() : leftLoaded.root
                 let rightTree = rightLoaded.scan != nil ? rightLoaded.root.snapshot() : rightLoaded.root
                 let now = Date()
-                if let scan = leftLoaded.scan { model?.publishScan(scan, for: left) }
-                if let scan = rightLoaded.scan { model?.publishScan(scan, for: right) }
+                if let scan = leftLoaded.scan {
+                    if let model { await Self.sortInBackground(scan.root, sort: model.sort, mode: model.sizeMode) }
+                    model?.publishScan(scan, for: left)
+                }
+                if let scan = rightLoaded.scan {
+                    if let model { await Self.sortInBackground(scan.root, sort: model.sort, mode: model.sizeMode) }
+                    model?.publishScan(scan, for: right)
+                }
                 model?.beginComparingStage(session, generation: generation,
                                            leftAt: leftLoaded.scan != nil ? now : leftCached?.at,
                                            rightAt: rightLoaded.scan != nil ? now : rightCached?.at)
 
                 let result = try await FolderComparer().compare(leftTree: leftTree, rightTree: rightTree, options: options) { progress in
-                    continuation.yield(.compare(progress))
+                    compareRelay.post(progress)
                 }
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishComparison(session, generation: generation, result: result,
                                         leftTree: leftTree, rightTree: rightTree)
             } catch is CancellationError {
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishComparisonInterrupted(session, generation: generation, cancelled: true, message: nil)
             } catch {
                 let message = error.localizedDescription
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishComparisonInterrupted(session, generation: generation, cancelled: false, message: message)
             }
         }
@@ -1152,7 +1205,7 @@ extension AppModel {
 
     /// Browse mode: the selected items in the current outline or treemap (multi-select).
     func beginBrowseDeletion() {
-        guard !browseDeletionRunning, pendingBrowseDeletion == nil, let session = currentSession, session.phase == .finished else { return }
+        guard detailMode == .browse, !browseDeletionRunning, pendingBrowseDeletion == nil, let session = currentSession, session.phase == .finished else { return }
         // iPhone access is read-only.
         guard session.iosDeviceID == nil else { return }
         guard let root = session.root else { return }
@@ -1162,6 +1215,7 @@ extension AppModel {
         var plan = DeletionPlanner.plan(nodes: nodes, isPhone: session.phone != nil)
         plan.items.removeAll { $0.entry.relativePath.isEmpty }
         guard !plan.isEmpty else { return }
+        deletionMode = .vault
         pendingBrowseDeletion = plan
     }
 
@@ -1173,6 +1227,9 @@ extension AppModel {
         let phone = session.phone
         let rootURL = session.url
         let cancel = TransferCancel()
+        let mode = deletionMode
+        let batch = UUID()
+        let vault = self.vault.vault
         browseDeletionRunning = true
 
         Task { @MainActor [weak self] in
@@ -1181,6 +1238,7 @@ extension AppModel {
             do {
                 report = try await Self.executeDeletion(plan: plan, folder: phone == nil ? rootURL : nil,
                                                         phoneRef: phone, phoneConnection: phone.flatMap { model?.android.scanTarget(for: $0)?.0 },
+                                                        mode: mode, vault: vault, batch: batch,
                                                         cancel: cancel)
             } catch is CancellationError {
                 report.cancelled = true
@@ -1188,6 +1246,11 @@ extension AppModel {
                 report.failures.append(TransferFailure(relativePath: "", message: error.localizedDescription))
             }
             model?.finishBrowseDeletion(session, plan: plan, report: report)
+            model?.offerUndo(report: report, plan: plan, mode: phone == nil ? mode : nil, batch: batch)
+            if phone == nil, let store = model?.duplicateStores[Self.key(for: rootURL)] {
+                let base = rootURL.standardizedFileURL.path
+                store.removeDeleted(Set(report.removedPaths.map { base == "/" ? "/" + $0 : base + "/" + $0 }))
+            }
         }
     }
 
@@ -1208,6 +1271,7 @@ extension AppModel {
         }
         session.notice = nil
         session.deletionFromLeft = fromLeft
+        deletionMode = .vault
         session.pendingDeletion = plan
     }
 
@@ -1229,24 +1293,32 @@ extension AppModel {
         let folder = endpoint.folderURL
         let phone = endpoint.phoneRef
         let connection = phone.flatMap { android.scanTarget(for: $0)?.0 }
+        let mode = deletionMode
+        let batch = UUID()
+        let vault = self.vault.vault
 
         Task { @MainActor [weak self] in
             let model = self
             var report = DeletionReport()
             do {
                 report = try await Self.executeDeletion(plan: plan, folder: folder, phoneRef: phone,
-                                                        phoneConnection: connection, cancel: cancel)
+                                                        phoneConnection: connection,
+                                                        mode: mode, vault: vault, batch: batch,
+                                                        cancel: cancel)
             } catch is CancellationError {
                 report.cancelled = true
             } catch {
                 report.failures.append(TransferFailure(relativePath: "", message: error.localizedDescription))
             }
             model?.finishCompareDeletion(session, plan: plan, report: report, fromLeft: fromLeft)
+            model?.offerUndo(report: report, plan: plan, mode: phone == nil ? mode : nil, batch: batch)
         }
     }
 
     nonisolated private static func executeDeletion(plan: DeletionPlan, folder: URL?, phoneRef: PhoneStorageRef?,
-                                                    phoneConnection: MTPConnection?, cancel: TransferCancel) async throws -> DeletionReport {
+                                                    phoneConnection: MTPConnection?,
+                                                    mode: DeletionMode, vault: Vault, batch: UUID,
+                                                    cancel: TransferCancel) async throws -> DeletionReport {
         if let phoneConnection, let phoneRef {
             return try await phoneConnection.withPhoneEndpoints(storageIDs: [phoneRef.storageID]) { phones, isCancelled in
                 guard let endpoint = phones[phoneRef.storageID] else {
@@ -1262,8 +1334,13 @@ extension AppModel {
             report.failures.append(TransferFailure(relativePath: "", message: "There's nowhere to delete from."))
             return report
         }
+        var sizes: [String: Int64] = [:]
+        for item in plan.items {
+            sizes[item.entry.side.url.standardizedFileURL.path] = item.size
+        }
+        let remover = LocalRemoval.remover(mode: mode, vault: vault, batch: batch, sizes: sizes)
         return await Task.detached(priority: .userInitiated) {
-            DeletionEngine(endpoint: LocalTransferEndpoint(root: folder)).run(plan: plan, isCancelled: { cancel.isSet })
+            DeletionEngine(endpoint: LocalTransferEndpoint(root: folder, trash: remover)).run(plan: plan, isCancelled: { cancel.isSet })
         }.value
     }
 
@@ -1330,7 +1407,16 @@ extension AppModel {
     private func announceDeletion(_ report: DeletionReport, plan: DeletionPlan, on session: CompareSession? = nil) {
         var parts: [String] = []
         if report.removed > 0 {
-            let verb = plan.phoneCount > 0 && plan.macCount == 0 ? "Deleted" : "Moved to Trash"
+            let verb: String
+            if plan.phoneCount > 0 && plan.macCount == 0 {
+                verb = "Deleted"
+            } else {
+                switch deletionMode {
+                case .vault: verb = "Moved to the Vault"
+                case .trash: verb = "Moved to Trash"
+                case .permanent: verb = "Deleted"
+                }
+            }
             parts.append("\(verb) \(report.removed.formatted()) \(report.removed == 1 ? "item" : "items")")
         }
         if !report.failures.isEmpty { parts.append("\(report.failures.count.formatted()) failed") }
@@ -1340,6 +1426,185 @@ extension AppModel {
             text += " · " + report.failures.map(\.message).prefix(3).joined(separator: " ")
         }
         if let session { session.notice = text }
+    }
+
+    // MARK: Vault and Undo
+
+    private func offerUndo(report: DeletionReport, plan: DeletionPlan, mode: DeletionMode?, batch: UUID) {
+        guard mode == .vault, report.removed > 0 else {
+            if mode != nil { vault.refresh() }
+            return
+        }
+        let first = plan.items.first { report.removedPaths.contains($0.entry.relativePath) }?.entry.name ?? ""
+        let banner = UndoDeletion(batchID: batch, count: report.removed, bytes: report.bytes, firstName: first)
+        undoDeletion = banner
+        vault.refresh()
+        // Leave it up long enough to notice; the Vault screen still has everything afterwards.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            if self?.undoDeletion?.id == banner.id { self?.undoDeletion = nil }
+        }
+    }
+
+    func dismissUndo() { undoDeletion = nil }
+
+    /// Puts back everything from the last delete into the vault.
+    func undoLastDeletion() {
+        guard let banner = undoDeletion else { return }
+        undoDeletion = nil
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let urls = await self.vault.restore(batch: banner.batchID)
+            await self.placeRestored(urls)
+        }
+    }
+
+    /// Restores items from the Vault screen and puts them back into any open scans.
+    func restoreFromVault(_ items: [VaultItem], keepBoth: Bool) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let urls = await self.vault.restore(items, keepBoth: keepBoth)
+            await self.placeRestored(urls)
+        }
+    }
+
+    /// Adds restored files and folders back into scans and comparisons that cover them.
+    private func placeRestored(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        let sort = self.sort, mode = self.sizeMode
+        var touchedComparisons: [CompareSession] = []
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            let node: FileNode?
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
+                node = try? await DiskScanner().scan(root: url).root
+            } else {
+                node = try? FileNode.readLocal(url: url)
+            }
+            guard let node else { continue }
+            var placedTrees = Set<ObjectIdentifier>()
+            func place(in tree: FileNode?, rootPath: String) {
+                guard let tree, path != rootPath, Self.pathIsInside(path, root: rootPath),
+                      placedTrees.insert(ObjectIdentifier(tree)).inserted else { return }
+                let relative = rootPath == "/" ? String(path.dropFirst()) : String(path.dropFirst(rootPath.count + 1))
+                _ = tree.detach(relativePath: relative) // never list it twice
+                tree.place(node.snapshot(), atRelativePath: relative, sort: sort, mode: mode)
+            }
+            for session in sessions.values where session.phone == nil && session.iosDeviceID == nil {
+                let rootPath = session.url.standardizedFileURL.path
+                let before = placedTrees.count
+                place(in: session.root, rootPath: rootPath)
+                if placedTrees.count != before { session.treeRevision += 1 }
+            }
+            for comparison in comparisons.values {
+                var touched = false
+                if case .folder(let left)? = comparison.left {
+                    let rootPath = left.standardizedFileURL.path
+                    if Self.pathIsInside(path, root: rootPath) { place(in: comparison.leftTree, rootPath: rootPath); touched = true }
+                }
+                if case .folder(let right)? = comparison.right {
+                    let rootPath = right.standardizedFileURL.path
+                    if Self.pathIsInside(path, root: rootPath) { place(in: comparison.rightTree, rootPath: rootPath); touched = true }
+                }
+                if touched, !touchedComparisons.contains(where: { $0 === comparison }) { touchedComparisons.append(comparison) }
+            }
+        }
+        for comparison in touchedComparisons {
+            await recompareInMemory(comparison)
+        }
+    }
+
+    // MARK: Duplicates
+
+    /// The duplicate search for the current scan, if one was started.
+    var currentDuplicates: DuplicatesStore? {
+        if case .duplicates(let key) = detailMode { return duplicateStores[key] }
+        return nil
+    }
+
+    func duplicates(forSessionKey key: String) -> DuplicatesStore? { duplicateStores[key] }
+
+    var canFindDuplicates: Bool {
+        guard let session = currentSession else { return false }
+        return session.phase == .finished && session.phone == nil && session.iosDeviceID == nil && session.root != nil
+    }
+
+    /// Opens Duplicates for the current scan, starting a search the first time.
+    func showDuplicates() {
+        guard canFindDuplicates, let session = currentSession, let root = session.root,
+              let key = sidebarSelection?.sessionKey else { return }
+        let store: DuplicatesStore
+        if let existing = duplicateStores[key] {
+            store = existing
+        } else {
+            store = DuplicatesStore(sessionKey: key, rootName: session.url.path)
+            duplicateStores[key] = store
+            duplicateObservers[key] = store.objectWillChange.sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in model?.objectWillChange.send() }
+            }
+        }
+        detailMode = .duplicates(key)
+        store.updateContext(root: root, focus: session.focus)
+        if !store.hasResults && !store.isRunning {
+            store.start()
+        }
+    }
+
+    /// Starts a duplicate search for the current scan without opening the Duplicates screen,
+    /// for the Duplicates filter.
+    func findDuplicatesInBackground() {
+        guard canFindDuplicates, let session = currentSession, let root = session.root else { return }
+        let key = Self.key(for: session.url)
+        let store: DuplicatesStore
+        if let existing = duplicateStores[key] {
+            store = existing
+        } else {
+            store = DuplicatesStore(sessionKey: key, rootName: session.url.path)
+            duplicateStores[key] = store
+            duplicateObservers[key] = store.objectWillChange.sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in model?.objectWillChange.send() }
+            }
+        }
+        store.updateContext(root: root, focus: session.focus)
+        if !store.hasResults && !store.isRunning {
+            store.start()
+        }
+    }
+
+    /// Search Again: searches the chosen scope and options in the scan already in memory.
+    func rescanDuplicates() {
+        guard let store = currentDuplicates, let session = sessions[store.sessionKey], let root = session.root else { return }
+        store.updateContext(root: root, focus: session.focus)
+        store.start()
+    }
+
+    func closeDuplicates() {
+        detailMode = .browse
+    }
+
+    /// Asks to move the picked copies to the Vault, through the normal delete sheet.
+    func beginDuplicateDeletion(_ paths: Set<String>) {
+        guard !browseDeletionRunning, pendingBrowseDeletion == nil,
+              let store = currentDuplicates, let session = sessions[store.sessionKey], let root = session.root else { return }
+        let nodes = paths.sorted().compactMap { root.node(withID: $0) }
+        guard !nodes.isEmpty else { return }
+        var plan = DeletionPlanner.plan(nodes: nodes, isPhone: false)
+        plan.items.removeAll { $0.entry.relativePath.isEmpty }
+        guard !plan.isEmpty else { return }
+        deletionMode = .vault
+        pendingBrowseDeletion = plan
+    }
+
+    /// Safety verdicts for the Mac items in a delete, keyed by item ID. Phone items get none.
+    func safetyVerdicts(for plan: DeletionPlan) -> [String: SafetyVerdict] {
+        var verdicts: [String: SafetyVerdict] = [:]
+        for item in plan.items where !item.isPhone {
+            verdicts[item.id] = safety.classifyForDeletion(item.entry.side.url.standardizedFileURL.path)
+        }
+        return verdicts
     }
 
     func revealAppInFinder() {
@@ -1359,4 +1624,40 @@ func deferredBinding<Value: Equatable>(_ source: Binding<Value>) -> Binding<Valu
             }
         }
     )
+}
+
+/// Hands progress values from background threads to the main queue.
+///
+/// Only the newest value matters, so updates are coalesced: while one delivery is queued on the
+/// main queue, newer values just replace the pending one. Delivery uses the main dispatch queue
+/// rather than a Swift concurrency task, so it isn't starved when the cooperative thread pool is busy.
+final class MainQueueRelay<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: Value?
+    private var scheduled = false
+    private let deliver: @MainActor (Value) -> Void
+
+    init(deliver: @escaping @MainActor (Value) -> Void) {
+        self.deliver = deliver
+    }
+
+    func post(_ value: Value) {
+        lock.lock()
+        latest = value
+        let shouldSchedule = !scheduled
+        scheduled = true
+        lock.unlock()
+        guard shouldSchedule else { return }
+        DispatchQueue.main.async { [self] in
+            lock.lock()
+            let value = latest
+            latest = nil
+            scheduled = false
+            lock.unlock()
+            guard let value else { return }
+            MainActor.assumeIsolated {
+                deliver(value)
+            }
+        }
+    }
 }

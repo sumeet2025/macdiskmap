@@ -144,4 +144,20 @@ extension TreemapLayout {
         let rects = squarified(weights: weights, in: bounds)
         return zip(children, rects).map { TreemapTile(node: $0, rect: $1) }
     }
+
+    /// Lays out only the children `include` accepts, sized by `weight` instead of their own size.
+    /// Used by the cleanup filter, where a folder that only holds matches is drawn at the size of
+    /// the matches inside it.
+    public static func tiles(forChildrenOf folder: FileNode, mode: SizeMode, in bounds: LayoutRect,
+                             include: (FileNode) -> Bool, weight: (FileNode) -> Int64) -> [TreemapTile] {
+        let children = folder.children
+            .filter { include($0) && weight($0) > 0 }
+            .sorted { a, b in
+                if weight(a) != weight(b) { return weight(a) > weight(b) }
+                return a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+        let weights = children.map { Double(weight($0)) }
+        let rects = squarified(weights: weights, in: bounds)
+        return zip(children, rects).map { TreemapTile(node: $0, rect: $1) }
+    }
 }
