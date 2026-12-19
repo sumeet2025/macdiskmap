@@ -84,21 +84,8 @@ struct DuplicatesView: View {
                 Button("Search for Duplicates") { model.rescanDuplicates() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .running(let progress):
-            VStack(spacing: 12) {
-                if let progress, progress.total > 0 {
-                    ProgressView(value: progress.fraction)
-                        .frame(width: 320)
-                    Text(progress.title)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ProgressView()
-                    Text("Grouping files by size…")
-                        .foregroundStyle(.secondary)
-                }
-                Button("Stop") { store.stop() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .running:
+            DuplicateSearchProgress(store: store)
         case .finished:
             if store.groups.isEmpty {
                 VStack(spacing: 10) {
@@ -171,6 +158,64 @@ struct DuplicatesView: View {
     private func quickLook(_ file: DuplicateFile, _ group: DuplicateGroup) {
         previewItems = group.files.map(\.url)
         previewURL = file.url
+    }
+}
+
+/// The running duplicate search: a progress bar, the current step and counts, and a timer that
+/// ticks every second with the elapsed time and an estimate of the time left in this step.
+private struct DuplicateSearchProgress: View {
+    @ObservedObject var store: DuplicatesStore
+
+    var body: some View {
+        TimelineView(.periodic(from: store.startedAt ?? Date(), by: 1)) { context in
+            let progress = store.progress
+            VStack(spacing: 12) {
+                if let progress, progress.total > 0 {
+                    ProgressView(value: progress.fraction)
+                        .frame(width: 320)
+                    Text(progress.title)
+                        .foregroundStyle(.secondary)
+                    if let counts = countsText(progress) {
+                        Text(counts)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                } else {
+                    ProgressView()
+                    Text("Grouping files by size…")
+                        .foregroundStyle(.secondary)
+                }
+                Text(timerText(progress, now: context.date))
+                    .font(.callout)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Button("Stop") { store.stop() }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func countsText(_ progress: DuplicateProgress) -> String? {
+        guard progress.phase != .grouping, progress.total > 0 else { return nil }
+        var text = "\(progress.done.formatted()) of \(progress.total.formatted()) files"
+        if progress.bytesTotal > 0 {
+            text += " · \(SizeFormatter.string(progress.bytesDone)) of \(SizeFormatter.string(progress.bytesTotal)) read"
+        }
+        return text
+    }
+
+    private func timerText(_ progress: DuplicateProgress?, now: Date) -> String {
+        var text = "Elapsed \(DuplicateTiming.elapsedString(store.elapsed(at: now)))"
+        guard let progress, progress.phase != .grouping, progress.total > 0 else {
+            return text + " · Estimating time left…"
+        }
+        if let left = progress.estimatedSecondsLeft(at: now) {
+            text += " · \(DuplicateTiming.remainingString(left))"
+        } else if progress.fraction < 1 {
+            text += " · Estimating time left…"
+        }
+        return text
     }
 }
 
