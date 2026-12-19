@@ -57,7 +57,37 @@ public struct DuplicateProgress: Sendable {
     public var phase: Phase
     public var done: Int
     public var total: Int
-    public var fraction: Double { total > 0 ? Double(done) / Double(total) : 0 }
+    /// Bytes read so far in this phase, and the bytes this phase will read in total.
+    public var bytesDone: Int64 = 0
+    public var bytesTotal: Int64 = 0
+    /// When this phase started, so the time left can be estimated from this phase's own speed.
+    public var phaseStartedAt: Date? = nil
+
+    /// Share of this phase done, by bytes when known, otherwise by files.
+    public var fraction: Double {
+        if bytesTotal > 0 { return min(1, Double(bytesDone) / Double(bytesTotal)) }
+        return total > 0 ? min(1, Double(done) / Double(total)) : 0
+    }
+
+    public init(phase: Phase, done: Int, total: Int, bytesDone: Int64 = 0, bytesTotal: Int64 = 0, phaseStartedAt: Date? = nil) {
+        self.phase = phase
+        self.done = done
+        self.total = total
+        self.bytesDone = bytesDone
+        self.bytesTotal = bytesTotal
+        self.phaseStartedAt = phaseStartedAt
+    }
+
+    /// Seconds left in this phase, or nil while there isn't enough progress for a fair guess:
+    /// at least 3 seconds into the phase, and at least 1% done, 10 MB read or 5 files done.
+    public func estimatedSecondsLeft(at now: Date = Date()) -> TimeInterval? {
+        guard let start = phaseStartedAt, phase != .grouping else { return nil }
+        let elapsed = now.timeIntervalSince(start)
+        let f = fraction
+        guard elapsed >= 3, f > 0, f < 1 else { return nil }
+        guard f >= 0.01 || bytesDone >= 10 * 1024 * 1024 || done >= 5 else { return nil }
+        return elapsed * (1 - f) / f
+    }
 
     public var title: String {
         switch phase {
@@ -111,7 +141,8 @@ public struct DuplicateFinder: Sendable {
         var report = DuplicateReport()
 
         // 1. Candidates by size, one name per inode.
-        progress?(DuplicateProgress(phase: .grouping, done: 0, total: 0))
+        var phaseStart = Date()
+        progress?(DuplicateProgress(phase: .grouping, done: 0, total: 0, phaseStartedAt: phaseStart))
         var bySize: [Int64: [FileNode]] = [:]
         var seenInodes = Set<InodeKey>()
         var stack = [root]
@@ -136,12 +167,22 @@ public struct DuplicateFinder: Sendable {
         var partialGroups: [[FileNode]] = []
         var done = 0
         let partialTotal = report.filesChecked
+        let edge = Int64(edgeBytes)
+        func edgeBytesRead(_ size: Int64) -> Int64 { size <= edge ? size : min(size, edge * 2) }
+        let partialBytes = sized.reduce(Int64(0)) { $0 + $1.reduce(Int64(0)) { $0 + edgeBytesRead($1.logicalSize) } }
+        var partialBytesDone: Int64 = 0
+        phaseStart = Date()
+        progress?(DuplicateProgress(phase: .partialHash, done: 0, total: partialTotal, bytesTotal: partialBytes, phaseStartedAt: phaseStart))
         for group in sized {
             var byEdge: [String: [FileNode]] = [:]
             for node in group {
                 if isCancelled() { report.cancelled = true; return report }
                 done += 1
-                if done % 16 == 0 { progress?(DuplicateProgress(phase: .partialHash, done: done, total: partialTotal)) }
+                partialBytesDone += edgeBytesRead(node.logicalSize)
+                if done % 16 == 0 {
+                    progress?(DuplicateProgress(phase: .partialHash, done: done, total: partialTotal,
+                                                bytesDone: partialBytesDone, bytesTotal: partialBytes, phaseStartedAt: phaseStart))
+                }
                 guard let key = edgeHash(node.url.path, size: node.logicalSize) else {
                     report.unreadable.append(node.url.path)
                     continue
@@ -153,7 +194,15 @@ public struct DuplicateFinder: Sendable {
 
         // 3. Full hash, unless the edges already covered the whole file.
         let fullTotal = partialGroups.reduce(0) { $0 + $1.count }
+        let fullBytes = partialGroups.reduce(Int64(0)) { total, group in
+            let size = group[0].logicalSize
+            // Small files were read in full by the quick check; only one copy is hashed again.
+            return total + (size <= edge * 2 ? size : size * Int64(group.count))
+        }
+        var fullBytesDone: Int64 = 0
         done = 0
+        phaseStart = Date()
+        progress?(DuplicateProgress(phase: .fullHash, done: 0, total: fullTotal, bytesTotal: fullBytes, phaseStartedAt: phaseStart))
         for group in partialGroups {
             let size = group[0].logicalSize
             var byHash: [String: [FileNode]] = [:]
@@ -166,17 +215,20 @@ public struct DuplicateFinder: Sendable {
                     return report
                 }
                 done += group.count
+                fullBytesDone += size
             } else {
                 for node in group {
                     if isCancelled() { report.cancelled = true; return report }
-                    done += 1
-                    progress?(DuplicateProgress(phase: .fullHash, done: done, total: fullTotal))
-                    guard let key = fullHash(node.url.path, isCancelled: isCancelled) else {
+                    if let key = fullHash(node.url.path, isCancelled: isCancelled) {
+                        byHash[key, default: []].append(node)
+                    } else {
                         if isCancelled() { report.cancelled = true; return report }
                         report.unreadable.append(node.url.path)
-                        continue
                     }
-                    byHash[key, default: []].append(node)
+                    done += 1
+                    fullBytesDone += size
+                    progress?(DuplicateProgress(phase: .fullHash, done: done, total: fullTotal,
+                                                bytesDone: fullBytesDone, bytesTotal: fullBytes, phaseStartedAt: phaseStart))
                 }
             }
             for (hash, nodes) in byHash where nodes.count > 1 {
@@ -186,7 +238,8 @@ public struct DuplicateFinder: Sendable {
                     files: nodes.map { DuplicateFile(path: $0.url.path, size: $0.logicalSize, modificationDate: $0.modificationDate) }))
             }
         }
-        progress?(DuplicateProgress(phase: .fullHash, done: fullTotal, total: fullTotal))
+        progress?(DuplicateProgress(phase: .fullHash, done: fullTotal, total: fullTotal,
+                                    bytesDone: fullBytes, bytesTotal: fullBytes, phaseStartedAt: phaseStart))
         report.groups.sort { $0.wastedBytes != $1.wastedBytes ? $0.wastedBytes > $1.wastedBytes : $0.id < $1.id }
         return report
     }
