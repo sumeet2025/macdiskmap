@@ -68,6 +68,14 @@ final class DuplicatesStore: ObservableObject {
     @Published private(set) var searchedScopeTitle = ""
     /// Folders the finished results were searched in.
     @Published private(set) var searchedPaths: [String] = []
+    /// The minimum file size the finished results were searched with.
+    @Published private(set) var searchedMinimumSize: Int64 = 1
+    /// How the list is ordered.
+    @Published var sortOrder: DuplicateSortOrder = .wastedSpace
+
+    /// The group and copy shown in the side-by-side preview.
+    @Published var focusedGroupID: String?
+    @Published var focusedFilePath: String?
 
     private var scanRoot: FileNode?
     private var focusedFolder: FileNode?
@@ -125,9 +133,39 @@ final class DuplicatesStore: ObservableObject {
         hasResults && searchedFilter == .photosAndVideos && filter == .all
     }
 
-    /// Groups matching the filter, biggest waste first.
+    /// Groups matching the All files / Photos & videos choice and the minimum size, in the chosen order.
     var groups: [DuplicateGroup] {
-        filter == .all ? report.groups : report.groups.filter(\.isPhotoOrVideo)
+        var result = filter == .all ? report.groups : report.groups.filter(\.isPhotoOrVideo)
+        if hasResults {
+            result = DuplicateStats.filter(result, minimumSize: minimumSize.rawValue)
+        }
+        return sortOrder.sorted(result)
+    }
+
+    /// True when the minimum size is now smaller than what the results were searched with,
+    /// so smaller duplicates can only be found by searching again.
+    var resultsMissSmallerFiles: Bool {
+        hasResults && minimumSize.rawValue < searchedMinimumSize
+    }
+
+    var searchedMinimumSizeTitle: String {
+        DuplicateMinimumSize(rawValue: searchedMinimumSize)?.title ?? SizeFormatter.string(searchedMinimumSize)
+    }
+
+    /// Duplicates by kind of file, for the stats strip.
+    var categoryStats: [DuplicateCategoryStat] {
+        DuplicateStats.byCategory(groups)
+    }
+
+    /// The group shown in the preview, if it's still in the visible results.
+    var focusedGroup: DuplicateGroup? {
+        guard let focusedGroupID else { return nil }
+        return groups.first { $0.id == focusedGroupID }
+    }
+
+    func focus(_ group: DuplicateGroup, file: DuplicateFile? = nil) {
+        focusedGroupID = group.id
+        focusedFilePath = file?.path ?? group.files.first?.path
     }
 
     var wastedBytes: Int64 { groups.reduce(0) { $0 + $1.wastedBytes } }
@@ -135,7 +173,13 @@ final class DuplicatesStore: ObservableObject {
     /// Every duplicate group regardless of the filter, for the reclaimable-space estimate.
     var totalWastedBytes: Int64 { report.wastedBytes }
 
-    var selectedBytes: Int64 { DuplicateFinder.bytes(of: selected, in: report.groups) }
+    /// Only copies in the visible groups count, so hidden groups can't be moved to the Vault unseen.
+    var visibleSelection: Set<String> {
+        let visible = Set(groups.flatMap { $0.files.map(\.path) })
+        return selected.intersection(visible)
+    }
+
+    var selectedBytes: Int64 { DuplicateFinder.bytes(of: visibleSelection, in: groups) }
 
     // MARK: Scope
 
@@ -258,7 +302,8 @@ final class DuplicatesStore: ObservableObject {
         let title = scopeTitle
         runningScopeTitle = title
         let searchFilter = filter
-        let finder = DuplicateFinder(filter: searchFilter, minimumSize: minimumSize.rawValue, exclusions: exclusions)
+        let searchMinimum = minimumSize.rawValue
+        let finder = DuplicateFinder(filter: searchFilter, minimumSize: searchMinimum, exclusions: exclusions)
         let classifier = SafetyClassifier()
         let paths = roots.map(\.id)
         Task { @MainActor [weak self] in
@@ -284,6 +329,9 @@ final class DuplicatesStore: ObservableObject {
             } else {
                 self.report = result
                 self.searchedFilter = searchFilter
+                self.searchedMinimumSize = searchMinimum
+                self.focusedGroupID = nil
+                self.focusedFilePath = nil
                 self.searchedScopeTitle = title
                 self.searchedPaths = paths
                 self.phase = .finished
