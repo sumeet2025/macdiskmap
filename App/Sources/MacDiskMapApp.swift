@@ -1,4 +1,5 @@
 import SwiftUI
+import MacDiskMapKit
 
 @main
 struct MacDiskMapApp: App {
@@ -41,6 +42,13 @@ struct MacDiskMapApp: App {
             CommandMenu("View") {
                 Toggle("Show Disk Images", isOn: $model.showDiskImages)
                 Toggle("Show Safety Colours", isOn: $model.showsSafetyColours)
+                Divider()
+                Picker("Size", selection: $model.sizeMode) {
+                    ForEach(SizeMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .pickerStyle(.inline)
                 Divider()
                 Button("Find Duplicates") { model.showDuplicates() }
                     .keyboardShortcut("d", modifiers: [.command, .shift])

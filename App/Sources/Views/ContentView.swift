@@ -16,6 +16,13 @@ struct ContentView: View {
         .navigationTitle(navigationTitle)
         .toolbar {
             ToolbarItemGroup {
+                if model.detailMode == .browse,
+                   let session = model.currentSession, session.result != nil,
+                   session.phone == nil, session.iosDeviceID == nil {
+                    CleanupFilterMenu(session: session)
+                        .id(ObjectIdentifier(session))
+                }
+
                 Button {
                     model.chooseFolderAndScan()
                 } label: {
@@ -39,14 +46,6 @@ struct ContentView: View {
                     .disabled(model.scanRoot == nil)
                     .help("Scan again (⌘R)")
                 }
-
-                Picker("Size", selection: $model.sizeMode) {
-                    ForEach(SizeMode.allCases, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .help("Size on Disk is the space actually allocated on disk. File Size is the content length, which counts sparse files (Docker.raw, VM disks) and APFS clones at full size and can add up to more than the disk holds.")
 
                 Button {
                     model.chooseFoldersToCompare()
@@ -235,6 +234,22 @@ struct ResultsSplitView: View {
     let root: FileNode
 
     var body: some View {
+        VStack(spacing: 0) {
+            if session.phone == nil && session.iosDeviceID == nil && session.cleanupFilter.isActive {
+                CleanupFilterBar(session: session)
+                Divider()
+            }
+            results
+        }
+        .background {
+            if session.phone == nil && session.iosDeviceID == nil {
+                CleanupFilterEngineView(session: session, root: root)
+                    .id(ObjectIdentifier(session))
+            }
+        }
+    }
+
+    private var results: some View {
         HSplitView {
             OutlineView(session: session, root: root)
                 .frame(minWidth: 380)

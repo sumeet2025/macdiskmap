@@ -318,12 +318,6 @@ struct ScanSummaryHeader: View {
                     .foregroundStyle(.secondary)
                     .help(date.formatted(date: .abbreviated, time: .standard))
             }
-            Button {
-                model.rescan()
-            } label: {
-                Label("Rescan", systemImage: "arrow.clockwise")
-            }
-            .disabled(model.isScanning || model.scanRoot == nil)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

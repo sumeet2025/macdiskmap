@@ -24,7 +24,7 @@ configFiles:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
+    MARKETING_VERSION: "0.2.2"
     CURRENT_PROJECT_VERSION: "1"
     DEAD_CODE_STRIPPING: YES
     STRING_CATALOG_GENERATE_SYMBOLS: YES
@@ -49,7 +49,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/MacDiskMap.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        ENABLE_USER_SCRIPT_SANDBOXING: YES
+        # Off so the build-number script below can read .git; the sandbox blocks it otherwise.
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         ENABLE_APP_SANDBOX: NO
         COMBINE_HIDPI_IMAGES: YES
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
@@ -62,5 +63,16 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
         ITSAppUsesNonExemptEncryption: false
+    postBuildScripts:
+      # Stamps the git commit count into the built app's Info.plist, so About shows e.g.
+      # "Version 0.2.2 (142)" and goes up with every commit. Tracked files are not changed.
+      - name: Set build number from git commit count
+        basedOnDependencyAnalysis: false
+        script: |
+          COUNT=$(git -C "$SRCROOT" rev-list --count HEAD 2>/dev/null || true)
+          PLIST="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          if [ -n "$COUNT" ] && [ -f "$PLIST" ]; then
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $COUNT" "$PLIST" || true
+          fi
     scheme:
       gatherCoverageData: false

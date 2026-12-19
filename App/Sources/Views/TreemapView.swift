@@ -33,14 +33,29 @@ struct TreemapView: View {
     @State private var hoveredID: String?
     @Environment(\.safetyClassifier) private var safety
 
+    /// The tiles for the children of `focus`. With a cleanup filter on, only matching items and the
+    /// folders leading to them are drawn, and a folder that only holds matches is drawn at the size
+    /// of the matches inside it.
+    static func tiles(of focus: FileNode, mode: SizeMode, in bounds: LayoutRect,
+                      filter: CleanupFilterResult?) -> [TreemapTile] {
+        guard let filter else { return TreemapLayout.tiles(forChildrenOf: focus, mode: mode, in: bounds) }
+        return TreemapLayout.tiles(forChildrenOf: focus, mode: mode, in: bounds,
+                                   include: { filter.isVisible($0) },
+                                   weight: { filter.displayedSize($0, mode: mode) })
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let bounds = LayoutRect(x: 0, y: 0, width: Double(geometry.size.width), height: Double(geometry.size.height))
-            let tiles = TreemapLayout.tiles(forChildrenOf: focus, mode: model.sizeMode, in: bounds)
+            let filter = session.activeCleanupFilter
+            let tiles = Self.tiles(of: focus, mode: model.sizeMode, in: bounds, filter: filter)
+            let focusTotal = filter?.displayedSize(focus, mode: model.sizeMode) ?? focus.size(model.sizeMode)
             ZStack(alignment: .topLeading) {
                 Color(nsColor: .windowBackgroundColor)
                 if tiles.isEmpty {
-                    Text(focus.isDirectory ? "This folder is empty." : "Select a folder to see its treemap.")
+                    Text(filter != nil && focus.isDirectory && !focus.children.isEmpty
+                         ? "Nothing here matches the filter."
+                         : (focus.isDirectory ? "This folder is empty." : "Select a folder to see its treemap."))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -50,9 +65,10 @@ struct TreemapView: View {
                         index: index,
                         isSelected: session.selectedIDs.contains(tile.node.id),
                         isHovered: hoveredID == tile.node.id,
-                        total: focus.size(model.sizeMode),
+                        total: focusTotal,
                         mode: model.sizeMode,
-                        verdict: safety?.classify(tile.node.url.path)
+                        verdict: safety?.classify(tile.node.url.path),
+                        displayedSize: filter?.displayedSize(tile.node, mode: model.sizeMode)
                     )
                     .frame(width: CGFloat(tile.rect.width), height: CGFloat(tile.rect.height))
                     .offset(x: CGFloat(tile.rect.x), y: CGFloat(tile.rect.y))
@@ -91,10 +107,13 @@ private struct TreemapTileView: View {
     let total: Int64
     let mode: SizeMode
     var verdict: SafetyVerdict?
+    /// With a cleanup filter on, the matching bytes this tile stands for.
+    var displayedSize: Int64? = nil
 
     var body: some View {
         let rect = tile.rect.insetBy(1)
         let showsLabel = rect.width > 60 && rect.height > 32
+        let size = displayedSize ?? tile.node.size(mode)
         ZStack(alignment: .topLeading) {
             Rectangle()
                 .fill(MacDiskMapPalette.color(at: index))
@@ -113,7 +132,7 @@ private struct TreemapTileView: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    Text(SizeFormatter.string(tile.node.size(mode)))
+                    Text(SizeFormatter.string(size))
                         .font(.caption2)
                         .monospacedDigit()
                 }
@@ -143,8 +162,9 @@ private struct TreemapTileView: View {
     }
 
     private var tooltip: String {
-        let size = SizeFormatter.string(tile.node.size(mode))
-        let share = total > 0 ? SizeFormatter.percent(Double(tile.node.size(mode)) / Double(total)) : "0%"
+        let bytes = displayedSize ?? tile.node.size(mode)
+        let size = SizeFormatter.string(bytes)
+        let share = total > 0 ? SizeFormatter.percent(Double(bytes) / Double(total)) : "0%"
         if let verdict, verdict.level != .unknown {
             return "\(tile.node.url.path)\n\(size) (\(share))\n\(verdict.level.title): \(verdict.why)"
         }

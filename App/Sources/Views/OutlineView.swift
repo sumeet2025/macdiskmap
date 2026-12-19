@@ -8,40 +8,41 @@ struct OutlineView: View {
     let root: FileNode
 
     var body: some View {
-        Table([root], children: \.outlineChildren, selection: deferredBinding($session.selectedIDs), sortOrder: tableSortOrder) {
-            TableColumn("Name", value: \.name) { node in
-                NameCell(node: node)
+        // With a cleanup filter on, the rows are the visible items only; otherwise the scan itself.
+        Table(rows, children: \.children, selection: deferredBinding($session.selectedIDs), sortOrder: tableSortOrder) {
+            TableColumn("Name", value: \.name) { row in
+                NameCell(node: row.node)
             }
             .width(min: 180, ideal: 280)
 
-            TableColumn(model.sizeMode.title, sortUsing: sizeComparator) { node in
-                Text(SizeFormatter.string(node.size(model.sizeMode)))
+            TableColumn(model.sizeMode.title, sortUsing: sizeComparator) { row in
+                Text(SizeFormatter.string(row.node.size(model.sizeMode)))
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .width(min: 80, ideal: 100)
 
-            TableColumn("% of Parent", sortUsing: sizeComparator) { node in
-                PercentCell(fraction: node.parent == nil ? nil : node.fractionOfParent(model.sizeMode))
+            TableColumn("% of Parent", sortUsing: sizeComparator) { row in
+                PercentCell(fraction: row.node.parent == nil ? nil : row.node.fractionOfParent(model.sizeMode))
             }
             .width(min: 120, ideal: 140)
 
-            TableColumn("Items", value: \.itemCount) { node in
-                Text(node.isDirectory ? node.itemCount.formatted() : "")
+            TableColumn("Items", value: \.itemCount) { row in
+                Text(row.node.isDirectory ? row.node.itemCount.formatted() : "")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .width(min: 50, ideal: 70)
 
-            TableColumn("Modified", value: \.modificationSortDate) { node in
-                Text(node.modificationDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
+            TableColumn("Modified", value: \.modificationSortDate) { row in
+                Text(row.node.modificationDate.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "")
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             .width(min: 110, ideal: 150)
         }
-        .id("\(session.treeRevision)-\(model.sizeMode.rawValue)") // refresh on re-sort or size-mode change so the column header matches the toggle
+        .id("\(session.treeRevision)-\(model.sizeMode.rawValue)-\(filterRevision)") // refresh on re-sort or size-mode change so the column header matches the toggle
         .contextMenu(forSelectionType: String.self) { ids in
             if let id = ids.first, let node = root.node(withID: id) {
                 NodeContextMenu(node: node, selectedIDs: ids)
@@ -57,8 +58,18 @@ struct OutlineView: View {
         }
     }
 
+    private var rows: [OutlineRow] {
+        [OutlineRow(node: root, filter: session.activeCleanupFilter)]
+    }
+
+    /// Changes when the filter result changes, so the table rebuilds its rows.
+    private var filterRevision: String {
+        guard let filter = session.activeCleanupFilter else { return "all" }
+        return "\(filter.filter)-\(filter.visibleIDs.count)-\(filter.matchCount)"
+    }
+
     /// Keeps the header arrow in sync with `model.sort` and the Size on Disk / File Size toggle.
-    private var tableSortOrder: Binding<[KeyPathComparator<FileNode>]> {
+    private var tableSortOrder: Binding<[KeyPathComparator<OutlineRow>]> {
         Binding(
             get: { Self.comparators(for: model.sort, sizeMode: model.sizeMode) },
             set: { newValue in
@@ -72,20 +83,20 @@ struct OutlineView: View {
     }
 
 
-    private var sizeComparator: KeyPathComparator<FileNode> {
+    private var sizeComparator: KeyPathComparator<OutlineRow> {
         model.sizeMode == .allocated
-            ? KeyPathComparator(\FileNode.allocatedSize)
-            : KeyPathComparator(\FileNode.logicalSize)
+            ? KeyPathComparator(\OutlineRow.allocatedSize)
+            : KeyPathComparator(\OutlineRow.logicalSize)
     }
 
-    static func nodeSort(from comparator: KeyPathComparator<FileNode>) -> FileNodeSort {
+    static func nodeSort(from comparator: KeyPathComparator<OutlineRow>) -> FileNodeSort {
         let ascending = comparator.order == .forward
         let field: FileNodeSortField
-        if comparator.keyPath == \FileNode.name {
+        if comparator.keyPath == \OutlineRow.name {
             field = .name
-        } else if comparator.keyPath == \FileNode.itemCount {
+        } else if comparator.keyPath == \OutlineRow.itemCount {
             field = .itemCount
-        } else if comparator.keyPath == \FileNode.modificationSortDate {
+        } else if comparator.keyPath == \OutlineRow.modificationSortDate {
             field = .modificationDate
         } else {
             field = .size
@@ -93,20 +104,20 @@ struct OutlineView: View {
         return FileNodeSort(field: field, ascending: ascending)
     }
 
-    static func comparators(for sort: FileNodeSort, sizeMode: SizeMode) -> [KeyPathComparator<FileNode>] {
+    static func comparators(for sort: FileNodeSort, sizeMode: SizeMode) -> [KeyPathComparator<OutlineRow>] {
         let order: SortOrder = sort.ascending ? .forward : .reverse
         switch sort.field {
         case .name:
-            return [KeyPathComparator(\FileNode.name, order: order)]
+            return [KeyPathComparator(\OutlineRow.name, order: order)]
         case .itemCount:
-            return [KeyPathComparator(\FileNode.itemCount, order: order)]
+            return [KeyPathComparator(\OutlineRow.itemCount, order: order)]
         case .modificationDate:
-            return [KeyPathComparator(\FileNode.modificationSortDate, order: order)]
+            return [KeyPathComparator(\OutlineRow.modificationSortDate, order: order)]
         case .size:
             if sizeMode == .allocated {
-                return [KeyPathComparator(\FileNode.allocatedSize, order: order)]
+                return [KeyPathComparator(\OutlineRow.allocatedSize, order: order)]
             }
-            return [KeyPathComparator(\FileNode.logicalSize, order: order)]
+            return [KeyPathComparator(\OutlineRow.logicalSize, order: order)]
         }
     }
 }
@@ -225,5 +236,27 @@ struct NodeContextMenu: View {
             }
             .keyboardShortcut(.delete, modifiers: .command)
         }
+    }
+}
+
+/// One row of the outline. Wraps a scanned item so a cleanup filter can hide rows without
+/// changing the scan. Row IDs are the item IDs, so selection works as before.
+struct OutlineRow: Identifiable {
+    let node: FileNode
+    let filter: CleanupFilterResult?
+
+    var id: String { node.id }
+    var name: String { node.name }
+    var itemCount: Int { node.itemCount }
+    var modificationSortDate: Date { node.modificationSortDate }
+    var allocatedSize: Int64 { node.allocatedSize }
+    var logicalSize: Int64 { node.logicalSize }
+
+    /// Children for SwiftUI's hierarchical `Table`: `nil` marks a leaf row (no disclosure triangle).
+    var children: [OutlineRow]? {
+        guard node.isDirectory, !node.children.isEmpty else { return nil }
+        let visible = filter?.visibleChildren(of: node) ?? node.children
+        guard !visible.isEmpty else { return nil }
+        return visible.map { OutlineRow(node: $0, filter: filter) }
     }
 }
