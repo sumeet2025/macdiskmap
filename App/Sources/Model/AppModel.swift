@@ -145,7 +145,10 @@ final class AppModel: ObservableObject {
         androidObserver = android.objectWillChange
             .sink { [weak self] _ in
                 let model = self
-                Task { @MainActor in
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -155,7 +158,10 @@ final class AppModel: ObservableObject {
         iosObserver = ios.objectWillChange
             .sink { [weak self] _ in
                 let model = self
-                Task { @MainActor in
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -214,6 +220,7 @@ final class AppModel: ObservableObject {
     var phase: ScanPhase { currentSession?.phase ?? .idle }
     var result: ScanResult? { currentSession?.result }
     var progress: ScanProgress { currentSession?.progress ?? ScanProgress() }
+    var scanStartedAt: Date? { currentSession?.scanStartedAt }
 
     /// The mounted volume that contains the current scan root (longest matching mount path).
     var currentVolume: VolumeInfo? {
@@ -303,7 +310,10 @@ final class AppModel: ObservableObject {
                 // Defer so a session change that happens during a view update (for example a
                 // Table writing its selection) doesn't publish AppModel in the same turn.
                 let model = self
-                Task { @MainActor in
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -313,7 +323,10 @@ final class AppModel: ObservableObject {
         comparisonObservers[comparison.id] = comparison.objectWillChange
             .sink { [weak self] _ in
                 let model = self
-                Task { @MainActor in
+                // Main queue rather than a Swift concurrency task, so this still runs promptly
+                // when the cooperative thread pool is busy, and still defers to the next
+                // run-loop turn if the change happens during a view update.
+                DispatchQueue.main.async {
                     model?.objectWillChange.send()
                 }
             }
@@ -337,6 +350,7 @@ final class AppModel: ObservableObject {
         session.generation += 1
         let generation = session.generation
         session.progress = ScanProgress()
+        session.scanStartedAt = Date()
         session.phase = .scanning
 
         let sort = self.sort
@@ -346,9 +360,12 @@ final class AppModel: ObservableObject {
         let phoneTarget = phone.flatMap { android.scanTarget(for: $0) }
         let iosDevice = session.iosDeviceID
         let iosService = ios.service
-        // Progress callbacks run on scanner worker threads and are @Sendable. Don't capture
-        // weak self / weak session (those bindings are `var`) in that closure — yield into
-        // a Sendable AsyncStream and hop back to the main actor to mutate the session.
+        // Progress callbacks run on scanner worker threads. Hand the latest value to the main
+        // queue directly (coalesced, so at most one update is queued) instead of going through
+        // a Swift concurrency task, which can be starved while the scan keeps the CPU busy.
+        let progressRelay = MainQueueRelay<ScanProgress> { [weak self] progress in
+            self?.applyScanProgress(to: session, generation: generation, progress: progress)
+        }
         session.task = Task { @MainActor [weak self] in
             let model = self
             defer {
@@ -358,43 +375,43 @@ final class AppModel: ObservableObject {
                                                  message: "The scan ended unexpectedly.")
                 }
             }
-            let (stream, continuation) = AsyncStream<ScanProgress>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            let consumeProgress = Task { @MainActor in
-                for await progress in stream {
-                    model?.applyScanProgress(to: session, generation: generation, progress: progress)
-                }
-            }
-            defer { continuation.finish() }
             do {
                 let scanResult: ScanResult
                 if let phone {
                     guard let target = phoneTarget else { throw MTPError.notConnected }
                     scanResult = try await target.0.scan(storage: target.1, deviceKey: phone.phoneKey) { progress in
-                        continuation.yield(progress)
+                        progressRelay.post(progress)
                     }.result
                     model?.android.refreshStorages(phone.phoneKey)
                 } else if let iosDevice {
                     scanResult = try await IOSDeviceStore.scanCameraRoll(service: iosService, udid: iosDevice, rootURL: url) { progress in
-                        continuation.yield(progress)
+                        progressRelay.post(progress)
                     }
                 } else {
                     scanResult = try await DiskScanner().scan(root: url, options: IgnorePreferences.scanOptions()) { progress in
-                        continuation.yield(progress)
+                        progressRelay.post(progress)
                     }
                 }
-                continuation.finish()
-                await consumeProgress.value
-                model?.finishScan(session, generation: generation, result: scanResult, sort: sort, mode: mode)
+                // Sorting millions of nodes takes a moment; do it off the main thread so the
+                // window doesn't freeze at the end of a large scan.
+                await Self.sortInBackground(scanResult.root, sort: sort, mode: mode)
+                model?.finishScan(session, generation: generation, result: scanResult)
             } catch is CancellationError {
-                continuation.finish()
-                await consumeProgress.value
                 // Keep showing the previous result if there is one.
                 model?.finishScanInterrupted(session, generation: generation, cancelled: true, message: nil)
             } catch {
                 let message = error.localizedDescription
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishScanInterrupted(session, generation: generation, cancelled: false, message: message)
+            }
+        }
+    }
+
+    /// Sorts a finished tree on a background GCD queue so large trees don't freeze the main thread.
+    nonisolated private static func sortInBackground(_ root: FileNode, sort: FileNodeSort, mode: SizeMode) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                root.sortRecursively(sort, mode: mode)
+                continuation.resume()
             }
         }
     }
@@ -404,9 +421,9 @@ final class AppModel: ObservableObject {
         session.progress = progress
     }
 
-    private func finishScan(_ session: ScanSession, generation: Int, result: ScanResult, sort: FileNodeSort, mode: SizeMode) {
+    /// Shows a finished scan whose tree has already been sorted (see `sortInBackground`).
+    private func finishScan(_ session: ScanSession, generation: Int, result: ScanResult) {
         guard session.generation == generation else { return }
-        result.root.sortRecursively(sort, mode: mode)
         session.result = result
         session.progress = result.progress
         session.scannedAt = Date()
@@ -716,7 +733,7 @@ extension AppModel {
         }
         guard let session = sessions[key], session.phase != .scanning else { return }
         session.generation += 1
-        finishScan(session, generation: session.generation, result: result, sort: sort, mode: sizeMode)
+        finishScan(session, generation: session.generation, result: result)
     }
 
     /// Reads both sides (using recent scans where there are some) and compares them. `rescan` names
@@ -745,21 +762,25 @@ extension AppModel {
 
         session.task = Task { @MainActor [weak self] in
             let model = self
-            let (stream, continuation) = AsyncStream<CompareUpdate>.makeStream(bufferingPolicy: .bufferingNewest(8))
-            let consumeProgress = Task { @MainActor in
-                for await update in stream {
-                    model?.applyCompareUpdate(to: session, generation: generation, update: update)
-                }
+            // Delivered straight to the main queue (one relay per kind of update, so a left-side
+            // update never replaces a right-side one), not through a Swift concurrency task.
+            let leftRelay = MainQueueRelay<ScanProgress> { [weak self] progress in
+                self?.applyCompareUpdate(to: session, generation: generation, update: .left(progress))
             }
-            defer { continuation.finish() }
+            let rightRelay = MainQueueRelay<ScanProgress> { [weak self] progress in
+                self?.applyCompareUpdate(to: session, generation: generation, update: .right(progress))
+            }
+            let compareRelay = MainQueueRelay<CompareProgress> { [weak self] progress in
+                self?.applyCompareUpdate(to: session, generation: generation, update: .compare(progress))
+            }
             do {
                 async let leftLoad = Self.loadSide(endpoint: left, cachedRoot: leftCached?.root,
                                                    phoneConnection: leftPhone?.0, phoneStorage: leftPhone?.1) { progress in
-                    continuation.yield(.left(progress))
+                    leftRelay.post(progress)
                 }
                 async let rightLoad = Self.loadSide(endpoint: right, cachedRoot: rightCached?.root,
                                                     phoneConnection: rightPhone?.0, phoneStorage: rightPhone?.1) { progress in
-                    continuation.yield(.right(progress))
+                    rightRelay.post(progress)
                 }
                 let leftLoaded = try await leftLoad
                 let rightLoaded = try await rightLoad
@@ -768,27 +789,27 @@ extension AppModel {
                 let leftTree = leftLoaded.scan != nil ? leftLoaded.root.snapshot() : leftLoaded.root
                 let rightTree = rightLoaded.scan != nil ? rightLoaded.root.snapshot() : rightLoaded.root
                 let now = Date()
-                if let scan = leftLoaded.scan { model?.publishScan(scan, for: left) }
-                if let scan = rightLoaded.scan { model?.publishScan(scan, for: right) }
+                if let scan = leftLoaded.scan {
+                    if let model { await Self.sortInBackground(scan.root, sort: model.sort, mode: model.sizeMode) }
+                    model?.publishScan(scan, for: left)
+                }
+                if let scan = rightLoaded.scan {
+                    if let model { await Self.sortInBackground(scan.root, sort: model.sort, mode: model.sizeMode) }
+                    model?.publishScan(scan, for: right)
+                }
                 model?.beginComparingStage(session, generation: generation,
                                            leftAt: leftLoaded.scan != nil ? now : leftCached?.at,
                                            rightAt: rightLoaded.scan != nil ? now : rightCached?.at)
 
                 let result = try await FolderComparer().compare(leftTree: leftTree, rightTree: rightTree, options: options) { progress in
-                    continuation.yield(.compare(progress))
+                    compareRelay.post(progress)
                 }
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishComparison(session, generation: generation, result: result,
                                         leftTree: leftTree, rightTree: rightTree)
             } catch is CancellationError {
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishComparisonInterrupted(session, generation: generation, cancelled: true, message: nil)
             } catch {
                 let message = error.localizedDescription
-                continuation.finish()
-                await consumeProgress.value
                 model?.finishComparisonInterrupted(session, generation: generation, cancelled: false, message: message)
             }
         }
@@ -1581,4 +1602,40 @@ func deferredBinding<Value: Equatable>(_ source: Binding<Value>) -> Binding<Valu
             }
         }
     )
+}
+
+/// Hands progress values from background threads to the main queue.
+///
+/// Only the newest value matters, so updates are coalesced: while one delivery is queued on the
+/// main queue, newer values just replace the pending one. Delivery uses the main dispatch queue
+/// rather than a Swift concurrency task, so it isn't starved when the cooperative thread pool is busy.
+final class MainQueueRelay<Value: Sendable>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: Value?
+    private var scheduled = false
+    private let deliver: @MainActor (Value) -> Void
+
+    init(deliver: @escaping @MainActor (Value) -> Void) {
+        self.deliver = deliver
+    }
+
+    func post(_ value: Value) {
+        lock.lock()
+        latest = value
+        let shouldSchedule = !scheduled
+        scheduled = true
+        lock.unlock()
+        guard shouldSchedule else { return }
+        DispatchQueue.main.async { [self] in
+            lock.lock()
+            let value = latest
+            latest = nil
+            scheduled = false
+            lock.unlock()
+            guard let value else { return }
+            MainActor.assumeIsolated {
+                deliver(value)
+            }
+        }
+    }
 }
