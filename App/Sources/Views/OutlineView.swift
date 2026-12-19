@@ -118,8 +118,10 @@ extension FileNode {
 
 struct NameCell: View {
     let node: FileNode
+    @Environment(\.safetyClassifier) private var safety
 
     var body: some View {
+        let verdict = safety?.classify(node.url.path)
         HStack(spacing: 6) {
             Image(systemName: symbol)
                 .foregroundStyle(node.isDirectory ? Color.accentColor : Color.secondary)
@@ -147,8 +149,20 @@ struct NameCell: View {
                     .foregroundStyle(.secondary)
                     .help("Hard link to a file already counted in this scan.")
             }
+            // The safety badge sits at the far right of the Name cell, after the name and
+            // any lock, mount point or link icons, so it never covers the file or folder icon.
+            if let verdict, verdict.level != .unknown {
+                Spacer(minLength: 6)
+                SafetyDot(verdict: verdict, size: 11, followsBadgeSize: false)
+            }
         }
-        .help(node.url.path)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(tooltip(verdict))
+    }
+
+    private func tooltip(_ verdict: SafetyVerdict?) -> String {
+        guard let verdict, verdict.level != .unknown else { return node.url.path }
+        return "\(node.url.path)\n\(verdict.level.title): \(verdict.why)"
     }
 
     private var symbol: String {

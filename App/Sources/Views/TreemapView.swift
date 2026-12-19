@@ -31,6 +31,7 @@ struct TreemapView: View {
     let focus: FileNode
 
     @State private var hoveredID: String?
+    @Environment(\.safetyClassifier) private var safety
 
     var body: some View {
         GeometryReader { geometry in
@@ -50,7 +51,8 @@ struct TreemapView: View {
                         isSelected: session.selectedIDs.contains(tile.node.id),
                         isHovered: hoveredID == tile.node.id,
                         total: focus.size(model.sizeMode),
-                        mode: model.sizeMode
+                        mode: model.sizeMode,
+                        verdict: safety?.classify(tile.node.url.path)
                     )
                     .frame(width: CGFloat(tile.rect.width), height: CGFloat(tile.rect.height))
                     .offset(x: CGFloat(tile.rect.x), y: CGFloat(tile.rect.y))
@@ -88,6 +90,7 @@ private struct TreemapTileView: View {
     let isHovered: Bool
     let total: Int64
     let mode: SizeMode
+    var verdict: SafetyVerdict?
 
     var body: some View {
         let rect = tile.rect.insetBy(1)
@@ -117,6 +120,14 @@ private struct TreemapTileView: View {
                 .foregroundStyle(MacDiskMapPalette.labelColor(for: index))
                 .padding(4)
             }
+            if let verdict, verdict.level != .unknown, rect.width >= 16, rect.height >= 16 {
+                // Large badges stay in the corner but shrink on small tiles, so they don't cover the name.
+                SafetyDot(verdict: verdict, size: 13,
+                          maxSize: max(13 * CGFloat(SafetyAppearance.defaultBadgeScale),
+                                       min(rect.width, rect.height) * 0.45))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .padding(2)
+            }
             if isSelected {
                 Rectangle()
                     .strokeBorder(Color.white, lineWidth: 3)
@@ -134,6 +145,9 @@ private struct TreemapTileView: View {
     private var tooltip: String {
         let size = SizeFormatter.string(tile.node.size(mode))
         let share = total > 0 ? SizeFormatter.percent(Double(tile.node.size(mode)) / Double(total)) : "0%"
+        if let verdict, verdict.level != .unknown {
+            return "\(tile.node.url.path)\n\(size) (\(share))\n\(verdict.level.title): \(verdict.why)"
+        }
         return "\(tile.node.url.path)\n\(size) (\(share))"
     }
 }
