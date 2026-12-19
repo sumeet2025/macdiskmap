@@ -16,6 +16,13 @@ struct ContentView: View {
         .navigationTitle(navigationTitle)
         .toolbar {
             ToolbarItemGroup {
+                if model.detailMode == .browse,
+                   let session = model.currentSession, session.result != nil,
+                   session.phone == nil, session.iosDeviceID == nil {
+                    CleanupFilterMenu(session: session)
+                        .id(ObjectIdentifier(session))
+                }
+
                 Button {
                     model.chooseFolderAndScan()
                 } label: {
@@ -38,13 +45,6 @@ struct ContentView: View {
                     }
                     .disabled(model.scanRoot == nil)
                     .help("Scan again (⌘R)")
-                }
-
-                if model.detailMode == .browse,
-                   let session = model.currentSession, session.result != nil,
-                   session.phone == nil, session.iosDeviceID == nil {
-                    CleanupFilterMenu(session: session)
-                        .id(ObjectIdentifier(session))
                 }
 
                 Button {

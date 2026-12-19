@@ -1,7 +1,7 @@
 import SwiftUI
 import MacDiskMapKit
 
-/// The Show menu in the toolbar, right after the Rescan icon: show everything, or only
+/// The Show menu in the toolbar, to the left of the Scan Folder icon: show everything, or only
 /// safe-to-clean items, check-first items, duplicates, large files, or one cleanup category.
 /// CleanupFilterEngineView keeps the filter result up to date.
 struct CleanupFilterMenu: View {
@@ -11,19 +11,24 @@ struct CleanupFilterMenu: View {
     private static let categoryChoices: [CleanupCategory] = CleanupCategory.allCases.filter { $0 != .duplicates && $0 != .largeFiles }
 
     var body: some View {
-        Picker("Show:", selection: deferredBinding($session.cleanupFilter)) {
-            ForEach(Self.mainChoices, id: \.self) { choice in
-                Text(choice.title).tag(choice)
-            }
-            Divider()
-            Section("Categories") {
-                ForEach(Self.categoryChoices) { category in
-                    Text(category.title).tag(CleanupFilter.category(category))
+        HStack(spacing: 4) {
+            Text("Show:")
+                .foregroundStyle(.secondary)
+            Picker("Show", selection: deferredBinding($session.cleanupFilter)) {
+                ForEach(Self.mainChoices, id: \.self) { choice in
+                    Text(choice.title).tag(choice)
+                }
+                Divider()
+                Section("Categories") {
+                    ForEach(Self.categoryChoices) { category in
+                        Text(category.title).tag(CleanupFilter.category(category))
+                    }
                 }
             }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
         }
-        .pickerStyle(.menu)
-        .fixedSize()
         .help("Show only certain items in the tree and treemap. Nothing is changed or deleted.")
     }
 }

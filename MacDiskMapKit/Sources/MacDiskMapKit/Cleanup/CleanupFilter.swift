@@ -231,15 +231,15 @@ public enum CleanupFilterEngine {
         let categorizer = categorizer ?? CleanupCategorizer(homeDirectory: classifier.homeDirectory)
         let duplicates = duplicatePaths ?? []
 
-        func matches(_ node: FileNode) -> Bool {
+        func matches(_ node: FileNode, verdict: SafetyVerdict?) -> Bool {
             guard !node.isDuplicateHardLink else { return false }
             switch filter {
             case .all:
                 return false
             case .safeToClean:
-                return classifier.classify(node.url.path, remember: node.isDirectory).level == .safe
+                return (verdict ?? classifier.classify(node.id, remember: false)).level == .safe
             case .checkFirst:
-                return classifier.classify(node.url.path, remember: node.isDirectory).level == .checkFirst
+                return (verdict ?? classifier.classify(node.id, remember: false)).level == .checkFirst
             case .category(.duplicates):
                 return duplicates.contains(node.id)
             case .category(let category):
@@ -264,11 +264,13 @@ public enum CleanupFilterEngine {
             if isCancelled() { cancelled = true; return nil }
             guard node.url.isFileURL, !node.isSkippedMountPoint, !node.isSkippedFirmlinkTwin else { return nil }
             // Nothing inside locked protected areas such as /System is offered for cleanup.
+            var verdict: SafetyVerdict?
             if node.parent != nil {
-                let verdict = classifier.classify(node.url.path, remember: node.isDirectory)
-                if verdict.level == .protected && verdict.rule?.locked == true && verdict.rule?.scope == .tree { return nil }
+                let v = classifier.classify(node.id, remember: false)
+                if v.level == .protected && v.rule?.locked == true && v.rule?.scope == .tree { return nil }
+                verdict = v
             }
-            if matches(node) {
+            if matches(node, verdict: verdict) {
                 let size = node.size(mode)
                 matchesFound.append(CleanupMatch(path: node.id, size: size))
                 matchIDs.insert(node.id)
