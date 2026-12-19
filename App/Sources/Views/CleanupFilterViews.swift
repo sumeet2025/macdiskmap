@@ -137,7 +137,15 @@ struct CleanupFilterBar: View {
         if filter == .category(.duplicates), duplicateStore?.hasResults != true {
             if duplicateStore?.isRunning == true {
                 ProgressView().controlSize(.small)
-                Text("Searching for duplicates…").foregroundStyle(.secondary)
+                if let store = duplicateStore {
+                    TimelineView(.periodic(from: store.startedAt ?? Date(), by: 1)) { context in
+                        Text(store.runningStatus(at: context.date))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                } else {
+                    Text("Searching for duplicates…").foregroundStyle(.secondary)
+                }
             } else {
                 Text("Duplicates haven't been searched for in this scan yet.").foregroundStyle(.secondary)
                 Button("Find Duplicates") { model.findDuplicatesInBackground() }
