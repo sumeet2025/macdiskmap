@@ -66,9 +66,9 @@ struct TreemapView: View {
                         isSelected: session.selectedIDs.contains(tile.node.id),
                         isHovered: hoveredID == tile.node.id,
                         total: focusTotal,
-                        displayedSize: filter?.displayedSize(tile.node, mode: model.sizeMode),
                         mode: model.sizeMode,
-                        verdict: safety?.classify(tile.node.url.path)
+                        verdict: safety?.classify(tile.node.url.path),
+                        displayedSize: filter?.displayedSize(tile.node, mode: model.sizeMode)
                     )
                     .frame(width: CGFloat(tile.rect.width), height: CGFloat(tile.rect.height))
                     .offset(x: CGFloat(tile.rect.x), y: CGFloat(tile.rect.y))
