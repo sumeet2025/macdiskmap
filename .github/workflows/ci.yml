@@ -20,7 +20,7 @@ jobs:
     container: swift:6.0-noble
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Swift version
         run: swift --version
@@ -30,10 +30,10 @@ jobs:
 
   macos:
     name: macOS (Kit Tests + App Build)
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Toolchain versions
         run: |
