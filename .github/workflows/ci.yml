@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kit-linux:
+    name: MacDiskMapKit (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0-noble
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Swift version
+        run: swift --version
+
+      - name: Run MacDiskMapKit tests
+        run: swift test --package-path MacDiskMapKit
+
+  macos:
+    name: macOS (Kit Tests + App Build)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Toolchain versions
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Run MacDiskMapKit tests
+        run: swift test --package-path MacDiskMapKit
+
+      - name: Build MacDiskMap app
+        run: |
+          xcodebuild \
+            -project MacDiskMap.xcodeproj \
+            -scheme MacDiskMap \
+            -configuration Debug \
+            -destination 'platform=macOS' \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY='-' \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM= \
+            build
+
+      - name: Check release script syntax
+        run: bash -n scripts/release.sh
