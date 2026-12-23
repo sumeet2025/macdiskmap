@@ -19,6 +19,7 @@ Options:
                       (default: the number of commits on this branch).
   --dry-run           Build the DMG, zip and checksums, but do not tag,
                       push or create the GitHub Release.
+  --skip-tests        Skip running `swift test` for MacDiskMapKit before building.
   -h, --help          Show this help.
 
 The tree must be clean. The script overrides MARKETING_VERSION and
@@ -48,6 +49,7 @@ cd "$ROOT"
 VERSION_ARG=""
 REPO=""
 DRY_RUN=0
+SKIP_TESTS=0
 BUILD_NUMBER=""
 
 while [[ $# -gt 0 ]]; do
@@ -68,6 +70,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --dry-run)
       DRY_RUN=1
+      shift
+      ;;
+    --skip-tests)
+      SKIP_TESTS=1
       shift
       ;;
     --)
@@ -106,6 +112,9 @@ need_cmd ditto
 need_cmd shasum
 need_cmd git
 need_cmd lipo
+if [[ "$SKIP_TESTS" -eq 0 ]]; then
+  need_cmd swift
+fi
 if [[ -z "${BUILD_NUMBER}" ]]; then
   need_cmd git
 fi
@@ -162,6 +171,13 @@ PRODUCTS="$DERIVED/Build/Products/Release/$APP_NAME.app"
 
 [[ -d "$PROJECT" ]] || die "Missing $PROJECT"
 [[ -f "$ENTITLEMENTS" ]] || die "Missing $ENTITLEMENTS"
+
+if [[ "$SKIP_TESTS" -eq 0 ]]; then
+  log "Running MacDiskMapKit tests"
+  swift test --package-path "$ROOT/MacDiskMapKit"
+else
+  log "Skipping MacDiskMapKit tests (--skip-tests)"
+fi
 
 rm -rf "$OUT"
 mkdir -p "$STAGE" "$DERIVED"
