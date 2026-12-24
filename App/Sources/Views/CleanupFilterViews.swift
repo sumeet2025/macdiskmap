@@ -93,11 +93,11 @@ struct CleanupFilterEngineView: View {
         session.cleanupFilterWorking = true
         let classifier = model.safety
         let mode = model.sizeMode
-        let root = self.root
+        let rootSnapshot = self.root.snapshot()
         let flag = TransferCancel()
         let result = await withTaskCancellationHandler {
             await Task.detached(priority: .userInitiated) {
-                CleanupFilterEngine.apply(filter, to: root, classifier: classifier, mode: mode,
+                CleanupFilterEngine.apply(filter, to: rootSnapshot, classifier: classifier, mode: mode,
                                           duplicatePaths: duplicatePaths, isCancelled: { flag.isSet })
             }.value
         } onCancel: {
