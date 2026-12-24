@@ -96,12 +96,12 @@ struct SHA256Hasher {
 
     /// Hex SHA-256 of a file's contents, read in chunks. Returns nil if the file can't be read.
     /// Throws `CancellationError` if the task is cancelled while hashing.
-    static func hexDigestOfFile(at path: String) throws -> String? {
+    static func hexDigestOfFile(at path: String, isCancelled: () -> Bool = { false }) throws -> String? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         var hasher = SHA256Hasher()
         while true {
-            try Task.checkCancellation()
+            if isCancelled() || Task.isCancelled { throw CancellationError() }
             let chunk: Data?
             do {
                 chunk = try handle.read(upToCount: 1 << 20)
