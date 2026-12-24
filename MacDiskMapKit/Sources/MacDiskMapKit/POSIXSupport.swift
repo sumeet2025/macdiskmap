@@ -38,6 +38,21 @@ enum POSIX {
         return overflow ? Int64.max : bytes
     }
 
+    /// True when the file is a dataless / evicted cloud placeholder (macOS `SF_DATALESS` or zero
+    /// allocated blocks with positive logical size). Opening such a file on macOS triggers a download.
+    static func isDataless(_ info: stat) -> Bool {
+        #if os(macOS)
+        if (info.st_flags & UInt32(SF_DATALESS)) != 0 { return true }
+        #endif
+        return info.st_blocks == 0 && info.st_size > 0
+    }
+
+    static func isDatalessPath(_ path: String) -> Bool {
+        let (status, info) = lstatPath(path)
+        guard status == 0 else { return false }
+        return isDataless(info)
+    }
+
     /// The item's device ID as an unsigned value. On macOS `st_dev` is a signed 32-bit number, and
     /// some volumes (network, FUSE and system mounts) report IDs with the top bit set, which would
     /// trap in a plain `UInt64(...)` conversion. Reading the bits keeps every ID distinct.
