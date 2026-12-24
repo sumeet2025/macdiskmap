@@ -29,6 +29,8 @@ final class VaultStore: ObservableObject {
 
     private static let retentionKey = "MacDiskMap.vaultRetentionDays"
     private var timer: Timer?
+    private var generation: UInt64 = 0
+    private var pendingTask: Task<Void, Never>?
 
     init(vault: Vault = Vault()) {
         self.vault = vault
@@ -43,23 +45,33 @@ final class VaultStore: ObservableObject {
         }
     }
 
-    func refresh() {
+    private func enqueue(priority: TaskPriority, _ work: @escaping @Sendable (Vault) -> (items: [VaultItem], errors: [String])) {
+        generation &+= 1
+        let gen = generation
+        let previous = pendingTask
         let vault = self.vault
-        Task { @MainActor [weak self] in
-            let list = await Task.detached(priority: .utility) { vault.items() }.value
-            self?.items = list
+        pendingTask = Task { @MainActor [weak self] in
+            await previous?.value
+            let result = await Task.detached(priority: priority) { work(vault) }.value
+            guard let self, self.generation == gen else { return }
+            self.items = result.items
+            if !result.errors.isEmpty {
+                self.notice = result.errors.prefix(3).joined(separator: " ")
+            }
+        }
+    }
+
+    func refresh() {
+        enqueue(priority: .utility) { vault in
+            vault.itemsWithErrors()
         }
     }
 
     func purgeExpired() {
-        let vault = self.vault
         let retention = self.retention
-        Task { @MainActor [weak self] in
-            let list = await Task.detached(priority: .utility) { () -> [VaultItem] in
-                vault.purgeExpired(retention: retention)
-                return vault.items()
-            }.value
-            self?.items = list
+        enqueue(priority: .utility) { vault in
+            vault.purgeExpired(retention: retention)
+            return vault.itemsWithErrors()
         }
     }
 
@@ -74,22 +86,34 @@ final class VaultStore: ObservableObject {
     /// Restores items; `keepBoth` restores a renamed copy when the original path is taken.
     /// Returns the URLs that were put back.
     func restore(_ items: [VaultItem], keepBoth: Bool) async -> [URL] {
+        generation &+= 1
+        let gen = generation
+        let previous = pendingTask
         let vault = self.vault
-        let (urls, failures) = await Task.detached(priority: .userInitiated) { () -> ([URL], [String]) in
-            var urls: [URL] = []
-            var failures: [String] = []
-            for item in items {
-                do {
-                    urls.append(try vault.restore(item, onConflict: keepBoth ? .keepBoth : .fail))
-                } catch {
-                    failures.append(error.localizedDescription)
+        let task = Task { @MainActor [weak self] () -> [URL] in
+            await previous?.value
+            let (urls, failures, loaded) = await Task.detached(priority: .userInitiated) { () -> ([URL], [String], (items: [VaultItem], errors: [String])) in
+                var urls: [URL] = []
+                var failures: [String] = []
+                for item in items {
+                    do {
+                        urls.append(try vault.restore(item, onConflict: keepBoth ? .keepBoth : .fail))
+                    } catch {
+                        failures.append(error.localizedDescription)
+                    }
                 }
+                return (urls, failures, vault.itemsWithErrors())
+            }.value
+            guard let self else { return urls }
+            let messages = failures + loaded.errors
+            self.notice = messages.isEmpty ? nil : messages.prefix(3).joined(separator: " ")
+            if self.generation == gen {
+                self.items = loaded.items
             }
-            return (urls, failures)
-        }.value
-        notice = failures.isEmpty ? nil : failures.prefix(3).joined(separator: " ")
-        refresh()
-        return urls
+            return urls
+        }
+        pendingTask = Task { _ = await task.value }
+        return await task.value
     }
 
     func restore(batch: UUID) async -> [URL] {
@@ -98,13 +122,9 @@ final class VaultStore: ObservableObject {
     }
 
     func deleteNow(_ items: [VaultItem]) {
-        let vault = self.vault
-        Task { @MainActor [weak self] in
-            let list = await Task.detached(priority: .userInitiated) { () -> [VaultItem] in
-                vault.purge(items)
-                return vault.items()
-            }.value
-            self?.items = list
+        enqueue(priority: .userInitiated) { vault in
+            vault.purge(items)
+            return vault.itemsWithErrors()
         }
     }
 
