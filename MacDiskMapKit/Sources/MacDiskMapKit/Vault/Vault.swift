@@ -489,7 +489,7 @@ public final class Vault: @unchecked Sendable {
         do {
             data = try Data(contentsOf: URL(fileURLWithPath: path))
         } catch {
-            throw VaultError.manifest("Couldn't read (path): (error.localizedDescription)")
+            throw VaultError.manifest("Couldn't read \(path): \(error.localizedDescription)")
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -498,9 +498,9 @@ public final class Vault: @unchecked Sendable {
         } catch {
             let backup = backupCorruptManifest(data: data, root: root)
             if let backup {
-                throw VaultError.manifest("Manifest at (path) is corrupt (backed up to (backup)): (error.localizedDescription)")
+                throw VaultError.manifest("Manifest at \(path) is corrupt (backed up to \(backup)): \(error.localizedDescription)")
             }
-            throw VaultError.manifest("Manifest at (path) is corrupt: (error.localizedDescription)")
+            throw VaultError.manifest("Manifest at \(path) is corrupt: \(error.localizedDescription)")
         }
     }
 

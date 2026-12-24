@@ -292,6 +292,10 @@ final class VaultTests: XCTestCase {
         let loaded = vault.itemsWithErrors()
         XCTAssertTrue(loaded.items.isEmpty)
         XCTAssertEqual(loaded.errors.count, 1)
+        // The message names the real manifest and backup, not the literal "(path)".
+        XCTAssertTrue(loaded.errors[0].contains(manifestURL.path), loaded.errors[0])
+        XCTAssertTrue(loaded.errors[0].contains("manifest.corrupt.json"), loaded.errors[0])
+        XCTAssertFalse(loaded.errors[0].contains("(path)"), loaded.errors[0])
         let backupFiles = try FileManager.default.contentsOfDirectory(atPath: vault.locator.homeVaultRoot)
             .filter { $0.hasPrefix("manifest.corrupt") }
         XCTAssertEqual(backupFiles.count, 1)
