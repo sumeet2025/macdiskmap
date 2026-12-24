@@ -47,6 +47,8 @@ public struct DuplicateReport: Sendable {
     public var groups: [DuplicateGroup] = []
     public var filesChecked = 0
     public var unreadable: [String] = []
+    /// Dataless / evicted cloud files (iCloud Drive, File Provider) skipped so we never trigger downloads.
+    public var skippedDataless = 0
     public var cancelled = false
 
     public init() {}
@@ -229,6 +231,10 @@ public struct DuplicateFinder: Sendable {
                 for child in node.children { stack.append((child, false)) }
             case .file:
                 guard !node.isDuplicateHardLink, node.logicalSize >= minimumSize, node.url.isFileURL else { continue }
+                if node.allocatedSize == 0 && node.logicalSize > 0 {
+                    report.skippedDataless += 1
+                    continue
+                }
                 if filter == .photosAndVideos && !DuplicateFinder.mediaExtensions.contains(node.url.pathExtension.lowercased()) { continue }
                 if exclusions.systemAndProtected, let isProtected, isProtected(node.url.path) { continue }
                 guard seenInodes.insert(InodeKey(device: node.deviceID, inode: node.inode)).inserted else { continue }
@@ -249,13 +255,23 @@ public struct DuplicateFinder: Sendable {
         let partialStart = Date()
         let partialState = HashState(progress: progress)
         partialState.report(DuplicateProgress(phase: .partialHash, done: 0, total: partialTotal, bytesTotal: partialBytes, phaseStartedAt: partialStart))
+        let datalessMarker = "__DATALESS__"
         var edgeKeys = [String?](repeating: nil, count: candidates.count)
         edgeKeys.withUnsafeMutableBufferPointer { keys in
             let slots = KeySlots(keys)
             parallelFor(candidates.count) { index in
                 if partialState.isCancelled || isCancelled() { partialState.isCancelled = true; return }
                 let node = candidates[index]
-                let key = edgeHash(node.url.path, size: node.logicalSize)
+                let key: String?
+                if POSIX.isDatalessPath(node.url.path) {
+                    key = datalessMarker
+                } else if node.logicalSize <= edge * 2 {
+                    // Small files fit in the edge budget, so compute the raw SHA-256 directly and
+                    // skip reopening them in Phase 3.
+                    key = fullHash(node.url.path, isCancelled: isCancelled)
+                } else {
+                    key = edgeHash(node.url.path, size: node.logicalSize)
+                }
                 partialState.lock.lock()
                 slots.buffer[index] = key
                 partialState.done += 1
@@ -269,85 +285,64 @@ public struct DuplicateFinder: Sendable {
         }
         if partialState.isCancelled || isCancelled() { report.cancelled = true; return report }
 
-        var byEdge: [String: [FileNode]] = [:]
+        var byEdge: [String: (hash: String, nodes: [FileNode])] = [:]
         for (index, node) in candidates.enumerated() {
             guard let key = edgeKeys[index] else {
                 report.unreadable.append(node.url.path)
                 continue
             }
-            byEdge["\(node.logicalSize):\(key)", default: []].append(node)
+            if key == datalessMarker {
+                report.skippedDataless += 1
+                continue
+            }
+            let bucket = "\(node.logicalSize):\(key)"
+            if byEdge[bucket] == nil {
+                byEdge[bucket] = (hash: key, nodes: [node])
+            } else {
+                byEdge[bucket]!.nodes.append(node)
+            }
         }
-        let partialGroups = byEdge.keys.sorted().compactMap { key -> [FileNode]? in
-            guard let group = byEdge[key], group.count > 1 else { return nil }
-            return group.sorted { $0.url.path < $1.url.path }
+        let partialGroups: [(hash: String, nodes: [FileNode])] = byEdge.keys.sorted().compactMap { key in
+            guard let entry = byEdge[key], entry.nodes.count > 1 else { return nil }
+            return (hash: entry.hash, nodes: entry.nodes.sorted { $0.url.path < $1.url.path })
         }
         partialState.report(DuplicateProgress(phase: .partialHash, done: partialTotal, total: partialTotal,
                                               bytesDone: partialBytes, bytesTotal: partialBytes, phaseStartedAt: partialStart))
 
-        // 3. Full hash, unless the edges already covered the whole file.
-        let fullTotal = partialGroups.reduce(0) { $0 + $1.count }
-        let fullBytes = partialGroups.reduce(Int64(0)) { total, group in
-            let size = group[0].logicalSize
-            // Small files were read in full by the quick check; only one copy is hashed again.
-            return total + (size <= edge * 2 ? size : size * Int64(group.count))
+        // 3. Full hash for large files; small files already have their exact SHA-256 from Phase 2.
+        let smallGroups = partialGroups.filter { $0.nodes[0].logicalSize <= edge * 2 }
+        for group in smallGroups {
+            report.groups.append(DuplicateGroup(
+                id: group.hash, size: group.nodes[0].logicalSize,
+                files: group.nodes.map { DuplicateFile(path: $0.url.path, size: $0.logicalSize, modificationDate: $0.modificationDate) }))
         }
+
+        let largeGroups = partialGroups.filter { $0.nodes[0].logicalSize > edge * 2 }
+        let largeFiles: [(group: Int, node: FileNode)] = largeGroups.indices
+            .flatMap { index in largeGroups[index].nodes.map { (group: index, node: $0) } }
+        let fullTotal = largeFiles.count
+        let fullBytes = largeFiles.reduce(Int64(0)) { $0 + $1.node.logicalSize }
         let fullStart = Date()
         let fullState = HashState(progress: progress)
         fullState.report(DuplicateProgress(phase: .fullHash, done: 0, total: fullTotal, bytesTotal: fullBytes, phaseStartedAt: fullStart))
 
-        // Small files: one hash per group. Large files: one hash per file.
-        let smallGroups = partialGroups.indices.filter { partialGroups[$0][0].logicalSize <= edge * 2 }
-        let largeFiles: [(group: Int, node: FileNode)] = partialGroups.indices
-            .filter { partialGroups[$0][0].logicalSize > edge * 2 }
-            .flatMap { index in partialGroups[index].map { (group: index, node: $0) } }
-        var smallKeys = [String?](repeating: nil, count: partialGroups.count)
         var largeKeys = [String?](repeating: nil, count: largeFiles.count)
-        let smallCount = smallGroups.count
-        let jobs = smallCount + largeFiles.count
-        smallKeys.withUnsafeMutableBufferPointer { smallBuffer in
-            largeKeys.withUnsafeMutableBufferPointer { largeBuffer in
-                let smallSlots = KeySlots(smallBuffer)
-                let largeSlots = KeySlots(largeBuffer)
-                parallelFor(jobs) { job in
-                    if fullState.isCancelled || isCancelled() { fullState.isCancelled = true; return }
-                    if job < smallCount {
-                        let index = smallGroups[job]
-                        let group = partialGroups[index]
-                        let key = fullHash(group[0].url.path, isCancelled: isCancelled)
-                        fullState.lock.lock()
-                        smallSlots.buffer[index] = key
-                        fullState.done += group.count
-                        fullState.bytesDone += group[0].logicalSize
-                        fullState.reportLocked(DuplicateProgress(phase: .fullHash, done: fullState.done, total: fullTotal,
-                                                                 bytesDone: fullState.bytesDone, bytesTotal: fullBytes, phaseStartedAt: fullStart))
-                        fullState.lock.unlock()
-                    } else {
-                        let offset = job - smallCount
-                        let item = largeFiles[offset]
-                        let key = fullHash(item.node.url.path, isCancelled: isCancelled)
-                        fullState.lock.lock()
-                        largeSlots.buffer[offset] = key
-                        fullState.done += 1
-                        fullState.bytesDone += item.node.logicalSize
-                        fullState.reportLocked(DuplicateProgress(phase: .fullHash, done: fullState.done, total: fullTotal,
-                                                                 bytesDone: fullState.bytesDone, bytesTotal: fullBytes, phaseStartedAt: fullStart))
-                        fullState.lock.unlock()
-                    }
-                }
+        largeKeys.withUnsafeMutableBufferPointer { largeBuffer in
+            let largeSlots = KeySlots(largeBuffer)
+            parallelFor(largeFiles.count) { offset in
+                if fullState.isCancelled || isCancelled() { fullState.isCancelled = true; return }
+                let item = largeFiles[offset]
+                let key = fullHash(item.node.url.path, isCancelled: isCancelled)
+                fullState.lock.lock()
+                largeSlots.buffer[offset] = key
+                fullState.done += 1
+                fullState.bytesDone += item.node.logicalSize
+                fullState.reportLocked(DuplicateProgress(phase: .fullHash, done: fullState.done, total: fullTotal,
+                                                         bytesDone: fullState.bytesDone, bytesTotal: fullBytes, phaseStartedAt: fullStart))
+                fullState.lock.unlock()
             }
         }
         if fullState.isCancelled || isCancelled() { report.cancelled = true; return report }
-
-        for index in smallGroups {
-            let group = partialGroups[index]
-            // nil means the file couldn't be read, or reading stopped because of cancellation (handled above).
-            guard let key = smallKeys[index] else { continue }
-            if group.count > 1 {
-                report.groups.append(DuplicateGroup(
-                    id: key, size: group[0].logicalSize,
-                    files: group.map { DuplicateFile(path: $0.url.path, size: $0.logicalSize, modificationDate: $0.modificationDate) }))
-            }
-        }
         var byHash: [String: [FileNode]] = [:]
         for (offset, item) in largeFiles.enumerated() {
             guard let key = largeKeys[offset] else {
