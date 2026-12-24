@@ -102,6 +102,14 @@ struct ContentView: View {
             UnreadablePathsSheet()
                 .environmentObject(model)
         }
+        .alert("Couldn't delete some items", isPresented: Binding(
+            get: { model.deletionErrorAlert != nil },
+            set: { if !$0 { model.deletionErrorAlert = nil } }
+        )) {
+            Button("OK", role: .cancel) { model.deletionErrorAlert = nil }
+        } message: {
+            Text(model.deletionErrorAlert ?? "")
+        }
         .onAppear {
             Task { @MainActor in
                 model.refreshVolumes()

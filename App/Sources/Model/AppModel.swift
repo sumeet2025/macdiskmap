@@ -85,6 +85,8 @@ final class AppModel: ObservableObject {
     @Published var deletionMode: DeletionMode = .vault
     /// Offered right after a delete into the vault.
     @Published var undoDeletion: UndoDeletion?
+    /// Shown as an alert when a Browse or Duplicates deletion fails.
+    @Published var deletionErrorAlert: String?
     @Published var showingUnreadablePaths = false
 
     @Published var fullDiskAccessGranted = true
@@ -1425,7 +1427,49 @@ extension AppModel {
         if !report.failures.isEmpty {
             text += " · " + report.failures.map(\.message).prefix(3).joined(separator: " ")
         }
-        if let session { session.notice = text }
+        if let session {
+            session.notice = text
+        } else if !report.failures.isEmpty {
+            deletionErrorAlert = text
+            if let duplicates = currentDuplicates {
+                duplicates.notice = text
+            }
+        }
+    }
+
+    var canKeyboardDelete: Bool {
+        if case .compare = detailMode, let comparison = currentComparison {
+            return comparison.phase == .finished && !comparison.selectedIDs.isEmpty
+                && !comparison.deletionRunning && !comparison.transferRunning
+        }
+        if let duplicates = currentDuplicates {
+            return !duplicates.visibleSelection.isEmpty && !browseDeletionRunning
+        }
+        if detailMode == .browse {
+            return !selectedIDs.isEmpty && phase == .finished && !isShowingIOS && !browseDeletionRunning
+        }
+        return false
+    }
+
+    func beginKeyboardDeletion() {
+        if case .compare = detailMode, let comparison = currentComparison {
+            let nodes = comparison.selectedNodes
+            let hasLeft = nodes.contains { $0.left != nil }
+            let hasRight = nodes.contains { $0.right != nil }
+            let fromLeft: Bool
+            if hasRight && !hasLeft {
+                fromLeft = false
+            } else if hasLeft && !hasRight {
+                fromLeft = true
+            } else {
+                fromLeft = comparison.deletionFromLeft
+            }
+            beginDeletion(comparison, fromLeft: fromLeft)
+        } else if let duplicates = currentDuplicates {
+            beginDuplicateDeletion(duplicates.visibleSelection)
+        } else if detailMode == .browse {
+            beginBrowseDeletion()
+        }
     }
 
     // MARK: Vault and Undo
