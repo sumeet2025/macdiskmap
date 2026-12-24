@@ -195,7 +195,7 @@ public final class SafetyClassifier: @unchecked Sendable {
 
             if rule.level == .protected && !hasWild {
                 protectedList.append(ProtectedPath(rule: rule,
-                                                   components: rawParts,
+                                                   components: lowerParts,
                                                    inner: "/" + rawParts.joined(separator: "/")))
             }
 
@@ -357,7 +357,7 @@ public final class SafetyClassifier: @unchecked Sendable {
     public func classifyForDeletion(_ path: String) -> SafetyVerdict {
         let own = classify(path)
         if own.level == .protected { return own }
-        let parts = SafetyClassifier.components(SafetyClassifier.clean(path))
+        let parts = SafetyClassifier.components(SafetyClassifier.fastLowercased(SafetyClassifier.clean(path)))
         for entry in protectedPaths {
             if entry.components.count > parts.count, Array(entry.components.prefix(parts.count)) == parts {
                 return SafetyVerdict(level: .protected,

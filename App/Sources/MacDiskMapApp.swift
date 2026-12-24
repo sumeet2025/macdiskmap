@@ -30,14 +30,17 @@ struct MacDiskMapApp: App {
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
                 Button("Delete…") {
-                    if let comparison = model.currentComparison {
-                        model.beginDeletion(comparison, fromLeft: true)
-                    } else {
-                        model.beginBrowseDeletion()
-                    }
+                    model.beginKeyboardDeletion()
                 }
                 .keyboardShortcut(.delete, modifiers: .command)
-                .disabled(model.currentComparison == nil && (model.selectedIDs.isEmpty || model.phase != .finished || model.isShowingIOS))
+                .disabled(!model.canKeyboardDelete)
+            }
+            CommandGroup(before: .undoRedo) {
+                Button("Undo Delete") {
+                    model.undoLastDeletion()
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                .disabled(model.undoDeletion == nil)
             }
             CommandMenu("View") {
                 Button("Quick Look") { model.toggleQuickLook() }
