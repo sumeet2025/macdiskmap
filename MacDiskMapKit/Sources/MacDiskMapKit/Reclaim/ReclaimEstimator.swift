@@ -73,4 +73,24 @@ public enum ReclaimEstimator {
             return total + group.size * Int64(max(0, outside - 1))
         }
     }
+
+    /// Bytes in `vaultItems` that came from `scanRootPath` (or below it).
+    /// When `scanRootPath` is `"/"`, only items in `homeVaultRoot` (the startup disk's vault)
+    /// are counted so items on mounted external volumes aren't added to the startup disk total.
+    public static func vaultBytes(for vaultItems: [VaultItem],
+                                  under scanRootPath: String,
+                                  homeVaultRoot: String = VaultLocator().homeVaultRoot) -> Int64 {
+        let root = VaultLocator.clean(scanRootPath)
+        if root == "/" {
+            let cleanHome = VaultLocator.clean(homeVaultRoot)
+            return vaultItems.reduce(0) { total, item in
+                VaultLocator.clean(item.vaultRoot) == cleanHome ? total + item.size : total
+            }
+        }
+        let prefix = root + "/"
+        return vaultItems.reduce(0) { total, item in
+            let orig = VaultLocator.clean(item.originalPath)
+            return (orig == root || orig.hasPrefix(prefix)) ? total + item.size : total
+        }
+    }
 }
