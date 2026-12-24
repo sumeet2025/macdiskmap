@@ -160,4 +160,70 @@ final class ComparerTests: XCTestCase {
         XCTAssertEqual(try SHA256Hasher.hexDigestOfFile(at: big.path),
                        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
     }
+
+    func testNormalizesUnicodeNFCAndNFDFilenames() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cmp-unicode-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let left = dir.appendingPathComponent("left")
+        let right = dir.appendingPathComponent("right")
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: right, withIntermediateDirectories: true)
+
+        let nfdName = "cafe\u{0301}.txt" // decomposed (macOS HFS+/APFS style)
+        let nfcName = "caf\u{00E9}.txt"  // precomposed (Android/Linux style)
+        let payload = Data("espresso".utf8)
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let leftFile = left.appendingPathComponent(nfdName)
+        let rightFile = right.appendingPathComponent(nfcName)
+        try payload.write(to: leftFile)
+        try payload.write(to: rightFile)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: leftFile.path)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: rightFile.path)
+
+        // Direct directory comparison
+        let dirResult = try await FolderComparer().compare(left: left, right: right)
+        XCTAssertEqual(dirResult.root.children.count, 1)
+        XCTAssertEqual(dirResult.root.children.first?.status, .identical)
+        XCTAssertEqual(dirResult.summary[.onlyInLeft], 0)
+        XCTAssertEqual(dirResult.summary[.onlyInRight], 0)
+
+        // Tree comparison
+        let leftTree = try await DiskScanner().scan(root: left).root
+        let rightTree = try await DiskScanner().scan(root: right).root
+        let treeResult = try await FolderComparer().compare(leftTree: leftTree, rightTree: rightTree)
+        XCTAssertEqual(treeResult.root.children.count, 1)
+        XCTAssertEqual(treeResult.root.children.first?.status, .identical)
+    }
+
+    func testCancellingTaskStopsComparison() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cmp-cancel-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let left = dir.appendingPathComponent("left")
+        let right = dir.appendingPathComponent("right")
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: right, withIntermediateDirectories: true)
+
+        // Create enough files so cancellation hits mid-walk.
+        let payload = Data(repeating: 0xAB, count: 65_536)
+        for i in 0..<200 {
+            try payload.write(to: left.appendingPathComponent("file_\(i).bin"))
+            try payload.write(to: right.appendingPathComponent("file_\(i).bin"))
+        }
+
+        let task = Task {
+            try await FolderComparer().compare(
+                left: left,
+                right: right,
+                options: CompareOptions(mode: .contents)
+            )
+        }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {
+            // Expected
+        }
+    }
 }
