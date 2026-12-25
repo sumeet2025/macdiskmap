@@ -119,8 +119,10 @@ public enum DuplicateKeepRule: String, CaseIterable, Sendable, Identifiable {
 /// huge numbers of files that are rarely worth comparing and make a search of "/" take hours.
 public struct DuplicateExclusions: Hashable, Sendable {
     /// macOS itself and protected places: /System, /usr, /bin, /sbin, /Library, /private,
-    /// /Applications, /opt, /Volumes, ~/Library, plus anything a protected safety rule covers
+    /// /Applications, /opt, ~/Library, plus anything a protected safety rule covers
     /// as a whole (such as Keychains or a Photos library). /Users and home folders are kept.
+    /// /Volumes itself is left out, so other mounted drives aren't searched from the startup disk,
+    /// but a drive or folder under /Volumes that is searched directly is searched normally.
     public var systemAndProtected: Bool
     /// App bundles and other packages, such as .app, .framework, .photoslibrary or .xcodeproj.
     public var appBundles: Bool
@@ -191,7 +193,11 @@ public struct DuplicateFinder: Sendable {
     ]
 
     /// Top-level system folders skipped when "system and protected" is on.
-    static let systemFolders = ["/System", "/usr", "/bin", "/sbin", "/Library", "/private", "/Applications", "/opt", "/Volumes"]
+    static let systemFolders = ["/System", "/usr", "/bin", "/sbin", "/Library", "/private", "/Applications", "/opt"]
+    /// Where other drives are mounted. The folder itself is skipped when it is below a searched
+    /// folder, but drives and folders inside it are not system paths, so searching an external
+    /// drive finds duplicates in its subfolders too.
+    static let volumesFolder = "/Volumes"
     /// Where the Data volume appears. On a startup disk scan its firmlink twins are skipped by the
     /// scanner, but when /System is scanned directly, user files can live here, so it is searched.
     static let dataVolume = "/System/Volumes/Data"
@@ -377,6 +383,7 @@ public struct DuplicateFinder: Sendable {
     func skipsDirectory(_ node: FileNode, isProtected: ((String) -> Bool)?) -> Bool {
         let path = DuplicateFinder.clean(node.url.path)
         if exclusions.systemAndProtected {
+            if DuplicateFinder.isVolumesFolder(path) { return true }
             if DuplicateFinder.isSystemPath(path, home: homeDirectory) { return true }
             if let isProtected, isProtected(path), !DuplicateFinder.isDataVolumeCorridor(path) { return true }
         }
@@ -400,6 +407,11 @@ public struct DuplicateFinder: Sendable {
             if isInside(path, dataVolume + home + "/Library") { return true }
         }
         return false
+    }
+
+    /// /Volumes, or its twin /System/Volumes/Data/Volumes.
+    static func isVolumesFolder(_ path: String) -> Bool {
+        path == volumesFolder || path == dataVolume + volumesFolder
     }
 
     /// /System, /System/Volumes and /System/Volumes/Data: folders on the way to the Data volume.
