@@ -46,6 +46,7 @@ final class VaultTests: XCTestCase {
     func makeVault() -> Vault {
         let clock = self.clock!
         return Vault(locator: makeLocator(), registryURL: base.appendingPathComponent("support/vaults.json"),
+                     volumesDirectory: base.appendingPathComponent("Volumes").path,
                      now: { clock.now })
     }
 
@@ -262,5 +263,57 @@ final class VaultTests: XCTestCase {
         let file = try write(home.appendingPathComponent("gone.txt"))
         try LocalRemoval.remover(mode: .permanent, vault: nil, batch: UUID())(file)
         XCTAssertFalse(exists(file))
+    }
+
+    // MARK: Corrupt manifest & external volume discovery
+
+    func testCorruptManifestIsBackedUpAndNotOverwrittenOnMove() throws {
+        let vault = makeVault()
+        let first = try write(home.appendingPathComponent("first.txt"), "one")
+        _ = try vault.moveToVault(first, batch: UUID())
+
+        let manifestURL = URL(fileURLWithPath: vault.locator.homeVaultRoot).appendingPathComponent("manifest.json")
+        let corruptBytes = Data("{ not valid json".utf8)
+        try corruptBytes.write(to: manifestURL)
+
+        let second = try write(home.appendingPathComponent("second.txt"), "two")
+        XCTAssertThrowsError(try vault.moveToVault(second, batch: UUID())) { error in
+            guard case VaultError.manifest = error else {
+                return XCTFail("Expected VaultError.manifest, got \(error)")
+            }
+        }
+        // Original second file is still in place, corrupt manifest is untouched and backed up.
+        XCTAssertTrue(exists(second))
+        XCTAssertEqual(try Data(contentsOf: manifestURL), corruptBytes)
+        let backupURL = URL(fileURLWithPath: vault.locator.homeVaultRoot).appendingPathComponent("manifest.corrupt.json")
+        XCTAssertEqual(try Data(contentsOf: backupURL), corruptBytes)
+
+        // itemsWithErrors surfaces the error and does not spam extra backups.
+        let loaded = vault.itemsWithErrors()
+        XCTAssertTrue(loaded.items.isEmpty)
+        XCTAssertEqual(loaded.errors.count, 1)
+        // The message names the real manifest and backup, not the literal "(path)".
+        XCTAssertTrue(loaded.errors[0].contains(manifestURL.path), loaded.errors[0])
+        XCTAssertTrue(loaded.errors[0].contains("manifest.corrupt.json"), loaded.errors[0])
+        XCTAssertFalse(loaded.errors[0].contains("(path)"), loaded.errors[0])
+        let backupFiles = try FileManager.default.contentsOfDirectory(atPath: vault.locator.homeVaultRoot)
+            .filter { $0.hasPrefix("manifest.corrupt") }
+        XCTAssertEqual(backupFiles.count, 1)
+    }
+
+    func testDiscoversRemountedExternalVolumeUnderNewName() throws {
+        let vault = makeVault()
+        let file = try write(external.appendingPathComponent("Photos/pic.jpg"), "pixels")
+        let item = try vault.moveToVault(file, batch: UUID())
+
+        // Simulate the volume remounting as /Volumes/Backup 1 (not in vaults.json).
+        let remounted = base.appendingPathComponent("Volumes/Backup 1")
+        try FileManager.default.moveItem(at: external, to: remounted)
+
+        let fresh = makeVault()
+        let discovered = fresh.items()
+        XCTAssertEqual(discovered.map(\.id), [item.id])
+        XCTAssertEqual(discovered.first?.originalPath, remounted.appendingPathComponent("Photos/pic.jpg").standardizedFileURL.path)
+        XCTAssertEqual(discovered.first?.vaultRoot, remounted.appendingPathComponent(".MacDiskMapVault").standardizedFileURL.path)
     }
 }
