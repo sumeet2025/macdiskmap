@@ -125,10 +125,29 @@ final class DuplicateScopeTests: XCTestCase {
         return url
     }
 
+    /// A temporary folder whose path is under /Volumes.
+    /// On Linux, /Volumes itself is writable. On a Mac it is owned by root, so the
+    /// folder is created inside a mounted drive under /Volumes instead.
     private func makeVolumesFolder() throws -> URL {
-        let url = URL(fileURLWithPath: "/Volumes/mdm-dupscope-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        return url
+        let fm = FileManager.default
+        let name = "mdm-dupscope-\(UUID().uuidString)"
+        let direct = URL(fileURLWithPath: "/Volumes/\(name)")
+        if fm.isWritableFile(atPath: "/Volumes") {
+            try fm.createDirectory(at: direct, withIntermediateDirectories: true)
+            return direct
+        }
+        let entries = (try? fm.contentsOfDirectory(atPath: "/Volumes")) ?? []
+        for entry in entries.sorted() {
+            let candidate = "/Volumes/\(entry)"
+            if (try? fm.destinationOfSymbolicLink(atPath: candidate)) != nil { continue }
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: candidate, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
+            guard fm.isWritableFile(atPath: candidate) else { continue }
+            let url = URL(fileURLWithPath: candidate).appendingPathComponent(name)
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+        throw XCTSkip("No writable folder under /Volumes")
     }
 
     /// A folder node that isn't on disk, used to stand in for "/" or "/Volumes".
