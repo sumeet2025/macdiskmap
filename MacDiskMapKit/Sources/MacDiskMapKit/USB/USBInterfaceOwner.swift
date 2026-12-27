@@ -90,8 +90,8 @@ public enum PhoneConnectionHelp {
             steps.append("\(owner.prefix(1).uppercased() + owner.dropFirst()) has claimed the phone's file-transfer connection. A driver keeps holding it even when the app that installed it isn't open.")
         }
         steps.append("MacDiskMap can't share that connection with the driver, and it doesn't force the driver off the phone, because that could interrupt the phone.")
-        steps.append("To let MacDiskMap read the phone, turn off \(samsung ? "Samsung's" : "that") driver extension in System Settings › General › Login Items & Extensions › Driver Extensions. You don't need to uninstall \(samsung ? "Smart Switch" : "the app").")
-        steps.append("Then unplug the phone and plug it back in, and click Try Again. Turn the driver extension back on when you want to use \(samsung ? "Smart Switch" : "that app") again.")
+        steps.append("To let MacDiskMap read the phone, you can try turning off \(samsung ? "Samsung's" : "its") driver extensions in System Settings › General › Login Items & Extensions › Driver Extensions. You don't need to uninstall \(samsung ? "Smart Switch" : "the app").")
+        steps.append("Then unplug the phone and plug it back in, and click Try Again. Turn the driver extensions back on when you want to use \(samsung ? "Smart Switch" : "that app") again.")
         return steps
     }
 

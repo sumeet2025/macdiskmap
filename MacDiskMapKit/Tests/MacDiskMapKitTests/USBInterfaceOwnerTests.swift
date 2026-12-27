@@ -52,6 +52,7 @@ final class USBInterfaceOwnerTests: XCTestCase {
         let driver = PhoneConnectionHelp.driverSteps(owner: "Samsung Smart Switch's USB driver").joined(separator: " ")
         XCTAssertTrue(driver.contains("even when Smart Switch isn't open"))
         XCTAssertTrue(driver.contains("Login Items & Extensions › Driver Extensions"))
+        XCTAssertTrue(driver.contains("you can try turning off"))
         XCTAssertTrue(driver.contains("don't need to uninstall Smart Switch"))
     }
 }
