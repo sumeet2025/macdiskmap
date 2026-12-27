@@ -80,6 +80,13 @@ public enum PhoneConnectionHelp {
         "If the phone asks whether to allow access, allow it.",
     ]
 
+    /// System Settings > General > Login Items & Extensions, where Driver Extension and Smart Switch are listed.
+    /// macOS has no public link that opens the Driver Extensions list or the Smart Switch extensions sheet itself.
+    public static let driverExtensionsSettingsURL = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!
+
+    /// Label of the button that opens those settings.
+    public static let openSettingsButtonTitle = "Open Login Items & Extensions…"
+
     /// What to do on the Mac when a USB driver holds the phone.
     public static func driverSteps(owner: String) -> [String] {
         let samsung = owner == "Samsung Smart Switch's USB driver"
@@ -90,8 +97,14 @@ public enum PhoneConnectionHelp {
             steps.append("\(owner.prefix(1).uppercased() + owner.dropFirst()) has claimed the phone's file-transfer connection. A driver keeps holding it even when the app that installed it isn't open.")
         }
         steps.append("MacDiskMap can't share that connection with the driver, and it doesn't force the driver off the phone, because that could interrupt the phone.")
-        steps.append("To let MacDiskMap read the phone, you can try turning off \(samsung ? "Samsung's" : "its") driver extensions in System Settings › General › Login Items & Extensions › Driver Extensions. You don't need to uninstall \(samsung ? "Smart Switch" : "the app").")
-        steps.append("Then unplug the phone and plug it back in, and click Try Again. Turn the driver extensions back on when you want to use \(samsung ? "Smart Switch" : "that app") again.")
+        if samsung {
+            steps.append("To let MacDiskMap read the phone, click “\(openSettingsButtonTitle)” below. In Login Items & Extensions, click the info button (i) next to Smart Switch, or next to Driver Extension, to see the Smart Switch extensions.")
+            steps.append("Turn off SamsungMTP (com.devguru.DriverKit.SamsungMTP) and SamsungComposite (com.devguru.DriverKit.SamsungComposite). The other Samsung extensions, SamsungACMControl, SamsungACMData, SamsungAOA and SamsungSerial, are not the ones holding the file-transfer connection. You don't need to uninstall Smart Switch.")
+            steps.append("Then unplug the phone and plug it back in, and click Try Again. Turn SamsungMTP and SamsungComposite back on when you want to use Smart Switch again.")
+        } else {
+            steps.append("To let MacDiskMap read the phone, click “\(openSettingsButtonTitle)” below. In Login Items & Extensions, click the info button (i) next to Driver Extension, or next to the app that installed the driver, and turn off the driver that is holding the phone. You don't need to uninstall the app.")
+            steps.append("Then unplug the phone and plug it back in, and click Try Again. Turn the driver back on when you want to use that app again.")
+        }
         return steps
     }
 

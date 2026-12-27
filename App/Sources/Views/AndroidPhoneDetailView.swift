@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import MacDiskMapKit
 
 /// Detail view for the Android phone row (the phone icon and name in the sidebar):
@@ -86,6 +87,9 @@ struct AndroidPhoneDetailView: View {
                     .font(.title3.weight(.semibold))
                 steps("On the phone", PhoneConnectionHelp.phoneSteps)
                 steps("On the Mac", PhoneConnectionHelp.driverSteps(owner: owner))
+                Button(PhoneConnectionHelp.openSettingsButtonTitle) {
+                    NSWorkspace.shared.open(PhoneConnectionHelp.driverExtensionsSettingsURL)
+                }
                 Text(PhoneConnectionHelp.otherAppsStep)
                     .font(.callout)
                     .foregroundStyle(.secondary)

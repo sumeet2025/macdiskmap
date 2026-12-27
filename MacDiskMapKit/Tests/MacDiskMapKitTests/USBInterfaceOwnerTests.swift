@@ -51,8 +51,13 @@ final class USBInterfaceOwnerTests: XCTestCase {
         XCTAssertTrue(phone.contains("Transferring files / Android Auto"))
         let driver = PhoneConnectionHelp.driverSteps(owner: "Samsung Smart Switch's USB driver").joined(separator: " ")
         XCTAssertTrue(driver.contains("even when Smart Switch isn't open"))
-        XCTAssertTrue(driver.contains("Login Items & Extensions › Driver Extensions"))
-        XCTAssertTrue(driver.contains("you can try turning off"))
+        XCTAssertTrue(driver.contains("Turn off SamsungMTP"))
+        XCTAssertTrue(driver.contains("SamsungComposite"))
+        XCTAssertTrue(driver.contains("SamsungACMControl, SamsungACMData, SamsungAOA and SamsungSerial, are not the ones holding"))
+        XCTAssertTrue(driver.contains("unplug the phone and plug it back in"))
+        XCTAssertTrue(driver.contains("Turn SamsungMTP and SamsungComposite back on"))
         XCTAssertTrue(driver.contains("don't need to uninstall Smart Switch"))
+        XCTAssertEqual(PhoneConnectionHelp.driverExtensionsSettingsURL.absoluteString,
+                       "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")
     }
 }
