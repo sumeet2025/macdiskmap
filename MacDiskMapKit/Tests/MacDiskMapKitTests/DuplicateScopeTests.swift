@@ -81,7 +81,13 @@ final class DuplicateScopeTests: XCTestCase {
         XCTAssertTrue(DuplicateFinder.isSystemPath("/Library/Application Support", home: home))
         XCTAssertTrue(DuplicateFinder.isSystemPath("/private/var/db", home: home))
         XCTAssertTrue(DuplicateFinder.isSystemPath("/Applications", home: home))
-        XCTAssertTrue(DuplicateFinder.isSystemPath("/Volumes/Backup", home: home))
+        // Drives and folders under /Volumes are not system paths, so an external drive is searched normally.
+        XCTAssertFalse(DuplicateFinder.isSystemPath("/Volumes", home: home))
+        XCTAssertFalse(DuplicateFinder.isSystemPath("/Volumes/Backup", home: home))
+        XCTAssertFalse(DuplicateFinder.isSystemPath("/Volumes/Backup/Projects", home: home))
+        XCTAssertTrue(DuplicateFinder.isVolumesFolder("/Volumes"))
+        XCTAssertTrue(DuplicateFinder.isVolumesFolder("/System/Volumes/Data/Volumes"))
+        XCTAssertFalse(DuplicateFinder.isVolumesFolder("/Volumes/Backup"))
         XCTAssertTrue(DuplicateFinder.isSystemPath("/Users/someone/Library/Preferences", home: home))
         XCTAssertFalse(DuplicateFinder.isSystemPath("/Users", home: home))
         XCTAssertFalse(DuplicateFinder.isSystemPath("/Users/someone/Documents", home: home))
@@ -106,6 +112,120 @@ final class DuplicateScopeTests: XCTestCase {
         var off = DuplicateExclusions()
         off.systemAndProtected = false
         XCTAssertEqual(DuplicateFinder(exclusions: off).find(in: root2, isProtected: { $0.hasSuffix("/secret") }).groups.count, 1)
+    }
+
+    // MARK: External drives under /Volumes
+
+    /// Writes a file at an absolute path, creating its folder.
+    @discardableResult
+    private func writeAbsolute(_ path: String, seed: UInt8, size: Int = 200_000) throws -> URL {
+        let url = URL(fileURLWithPath: path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data((0..<size).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ Int(seed)) }).write(to: url)
+        return url
+    }
+
+    /// A temporary folder whose path is under /Volumes.
+    /// On Linux, /Volumes itself is writable. On a Mac it is owned by root, so the
+    /// folder is created inside a mounted drive under /Volumes instead.
+    private func makeVolumesFolder() throws -> URL {
+        let fm = FileManager.default
+        let name = "mdm-dupscope-\(UUID().uuidString)"
+        let direct = URL(fileURLWithPath: "/Volumes/\(name)")
+        if fm.isWritableFile(atPath: "/Volumes") {
+            try fm.createDirectory(at: direct, withIntermediateDirectories: true)
+            return direct
+        }
+        let entries = (try? fm.contentsOfDirectory(atPath: "/Volumes")) ?? []
+        for entry in entries.sorted() {
+            let candidate = "/Volumes/\(entry)"
+            if (try? fm.destinationOfSymbolicLink(atPath: candidate)) != nil { continue }
+            var isDirectory: ObjCBool = false
+            guard fm.fileExists(atPath: candidate, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
+            guard fm.isWritableFile(atPath: candidate) else { continue }
+            let url = URL(fileURLWithPath: candidate).appendingPathComponent(name)
+            try fm.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+        throw XCTSkip("No writable folder under /Volumes")
+    }
+
+    /// A folder node that isn't on disk, used to stand in for "/" or "/Volumes".
+    private func directory(_ path: String, children: [FileNode]) -> FileNode {
+        let node = FileNode(url: URL(fileURLWithPath: path, isDirectory: true), name: (path as NSString).lastPathComponent,
+                            kind: .directory, deviceID: 1, inode: 1)
+        for child in children { node.append(child: child) }
+        return node
+    }
+
+    private func paths(_ report: DuplicateReport) -> Set<String> {
+        Set(report.groups.flatMap { $0.files.map(\.path) })
+    }
+
+    func testDuplicatesInFolderOnExternalVolumeAreFoundWithDefaultExclusions() async throws {
+        let volume = try makeVolumesFolder()
+        defer { try? FileManager.default.removeItem(at: volume) }
+        // Same layout as the reported case: one copy at the top, one in a subfolder.
+        let folder = volume.appendingPathComponent("Temp Foder to test MacDiskMap")
+        let a = try writeAbsolute(folder.appendingPathComponent("D1 B block.png").path, seed: 20)
+        let b = try writeAbsolute(folder.appendingPathComponent("TestFolder/D1 B block2.png").path, seed: 20)
+        try writeAbsolute(folder.appendingPathComponent("TestFolder/only-once.png").path, seed: 21)
+
+        let scannedFolder = try await DiskScanner().scan(root: folder).root
+        let report = DuplicateFinder().find(in: scannedFolder)
+        XCTAssertEqual(report.groups.count, 1)
+        XCTAssertEqual(paths(report), [a.path, b.path])
+
+        // Searching the whole drive finds them too.
+        let scannedVolume = try await DiskScanner().scan(root: volume).root
+        XCTAssertEqual(paths(DuplicateFinder().find(in: scannedVolume)), [a.path, b.path])
+
+        // Other exclusions still apply on an external drive.
+        try writeAbsolute(folder.appendingPathComponent("node_modules/x.dat").path, seed: 22)
+        try writeAbsolute(folder.appendingPathComponent("node_modules/y.dat").path, seed: 22)
+        let rescanned = try await DiskScanner().scan(root: folder).root
+        XCTAssertEqual(DuplicateFinder().find(in: rescanned).groups.count, 1)
+    }
+
+    func testVolumesFolderBelowStartupDiskRootIsStillSkipped() async throws {
+        let volume = try makeVolumesFolder()
+        defer { try? FileManager.default.removeItem(at: volume) }
+        // Two identical files on another drive, inside /Volumes/<drive>.
+        try writeAbsolute(volume.appendingPathComponent("a.bin").path, seed: 23)
+        try writeAbsolute(volume.appendingPathComponent("sub/b.bin").path, seed: 23)
+        let drive = try await DiskScanner().scan(root: volume).root
+        let volumesNode = directory("/Volumes", children: [drive])
+
+        // Startup-disk style: "/" with /Volumes below it, plus an internal folder with its own pair.
+        try write("docs/a.dat", seed: 24)
+        try write("docs/b.dat", seed: 24)
+        let internalRoot = try await scan()
+        let startup = directory("/", children: [volumesNode] + internalRoot.children)
+        let report = DuplicateFinder().find(in: startup)
+        XCTAssertEqual(report.groups.count, 1, "other drives under /Volumes stay out of a startup-disk search")
+        XCTAssertEqual(names(report), ["a.dat", "b.dat"])
+
+        // The same holds for the Data volume's twin of /Volumes.
+        let twin = directory("/System/Volumes/Data/Volumes", children: [drive])
+        let viaData = directory("/System/Volumes/Data", children: [twin])
+        XCTAssertTrue(DuplicateFinder().find(in: viaData).groups.isEmpty)
+
+        // With "System and protected folders" off, /Volumes is searched, as before.
+        var off = DuplicateExclusions()
+        off.systemAndProtected = false
+        XCTAssertEqual(DuplicateFinder(exclusions: off).find(in: viaData).groups.count, 1)
+
+        // /Volumes chosen as the search root is searched, like any folder the user picks.
+        XCTAssertEqual(DuplicateFinder().find(in: volumesNode).groups.count, 1)
+    }
+
+    func testInternalDiskDuplicatesStillFoundWithDefaultExclusions() async throws {
+        try write("D1 B block.png", seed: 25)
+        try write("TestFolder/D1 B block2.png", seed: 25)
+        let root = try await scan()
+        let report = DuplicateFinder().find(in: root)
+        XCTAssertEqual(report.groups.count, 1)
+        XCTAssertEqual(names(report), ["D1 B block.png", "D1 B block2.png"])
     }
 
     func testSearchesSeveralFoldersOnce() async throws {

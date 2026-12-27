@@ -172,7 +172,7 @@ struct DuplicatesView: View {
             Text("Leave out of the search")
                 .font(.headline)
             Toggle("System and protected folders", isOn: $store.exclusions.systemAndProtected)
-                .help("/System, /usr, /Library, /private, /Applications, /Volumes, ~/Library, and folders protected by the safety rules. Your home folder and /Users are always searched.")
+                .help("/System, /usr, /Library, /private, /Applications, other drives under /Volumes, ~/Library, and folders protected by the safety rules. Your home folder and /Users are always searched.")
             Toggle("App bundles and packages", isOn: $store.exclusions.appBundles)
                 .help(".app, .framework, .bundle, .photoslibrary, .xcodeproj and similar packages")
             Toggle("Developer and cache folders", isOn: $store.exclusions.developerAndCaches)
