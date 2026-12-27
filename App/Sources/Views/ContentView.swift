@@ -119,7 +119,7 @@ struct ContentView: View {
     /// sidebar as soon as Apps opens. Put it back; the user can hide it afterwards with the toggle.
     private func keepSidebarVisibleIfNeeded(_ mode: DetailMode) {
         switch mode {
-        case .androidApps, .iosApps, .vault, .duplicates:
+        case .androidApps, .androidPhone, .iosApps, .vault, .duplicates:
             columnVisibility = .all
             Task { @MainActor in
                 if columnVisibility == .detailOnly {
@@ -146,6 +146,8 @@ struct DetailView: View {
         VStack(spacing: 0) {
             if case .androidApps(let phoneKey) = model.detailMode {
                 PhoneAppsView(store: model.android, phoneKey: phoneKey)
+            } else if case .androidPhone(let phoneKey) = model.detailMode {
+                AndroidPhoneDetailView(store: model.android, phoneKey: phoneKey)
             } else if case .iosApps(let udid) = model.detailMode {
                 IOSAppsView(store: model.ios, udid: udid)
             } else if case .iosOverview(let udid) = model.detailMode {

@@ -11,6 +11,7 @@ struct AndroidSidebarSection: View {
             Section("Android") {
                 ForEach(store.phones) { phone in
                     AndroidPhoneHeader(phone: phone)
+                        .tag(SidebarItem.androidPhone(phone.key))
                         .contextMenu { phoneMenu(phone) }
                     ForEach(visibleStorages(of: phone), id: \.storageID) { storage in
                         let key = phone.ref(for: storage).sessionKey
@@ -48,7 +49,7 @@ struct AndroidSidebarSection: View {
         case .notInFileTransfer:
             Button("Check Again") { store.refresh() }
         case .busy, .failed, .released:
-            Button("Connect") { store.connect(phone.key) }
+            Button("Connect") { store.connect(phone.key, userInitiated: true) }
         }
     }
 }
@@ -77,9 +78,15 @@ struct AndroidPhoneHeader: View {
                         .foregroundStyle(captionIsWarning ? AnyShapeStyle(Color.orange) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                if let note = phone.retryNote, phone.state != .connecting {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if phone.state.canConnect {
                     Button(phone.state == .released ? "Connect" : "Try Again") {
-                        model.android.connect(phone.key)
+                        model.android.connect(phone.key, userInitiated: true)
                     }
                     .controlSize(.small)
                 }
@@ -91,7 +98,13 @@ struct AndroidPhoneHeader: View {
 
     private var caption: String {
         if case .busy(let owner) = phone.state {
+            if phone.heldByDriver {
+                return "Held by \(owner ?? "a USB driver"). Click the phone for what to do."
+            }
             return "In use by \(owner ?? "another app"). Quit it, then click Try Again."
+        }
+        if case .failed = phone.state {
+            return "\(phone.state.caption) Click the phone for what to do."
         }
         if phone.state == .ready && phone.photosOnly {
             return "Photo transfer mode: only photos are visible. Choose File Transfer on the phone to see everything."
@@ -110,6 +123,9 @@ struct AndroidPhoneHeader: View {
     private var help: String {
         switch phone.state {
         case .busy(let owner):
+            if phone.heldByDriver {
+                return MTPError.deviceHeldByDriver(owner: owner ?? "A USB driver").localizedDescription
+            }
             return MTPError.deviceBusy(owner: owner).localizedDescription
         case .notInFileTransfer:
             return MTPError.interfaceNotFound.localizedDescription

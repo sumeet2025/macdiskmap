@@ -19,6 +19,7 @@ enum SidebarItem: Hashable {
     case compare(UUID)  // a folder comparison
     case android(String) // phone storage, by PhoneStorageRef.sessionKey
     case androidApps(String) // a phone's Apps view (USB debugging), by phone key
+    case androidPhone(String) // the phone row itself: connection state and help, by phone key
     case iosDevice(String) // an iPhone/iPad's storage overview, by UDID
     case iosApps(String) // an iPhone/iPad's Apps view, by UDID
     case iosCamera(String) // an iPhone/iPad's Camera Roll scan, by IOSDeviceEntry.cameraSessionKey
@@ -27,7 +28,7 @@ enum SidebarItem: Hashable {
     var scanPath: String? {
         switch self {
         case .volume(let path), .folder(let path): return path
-        case .compare, .android, .androidApps, .iosDevice, .iosApps, .iosCamera, .vault: return nil
+        case .compare, .android, .androidApps, .androidPhone, .iosDevice, .iosApps, .iosCamera, .vault: return nil
         }
     }
 
@@ -36,7 +37,7 @@ enum SidebarItem: Hashable {
         switch self {
         case .volume(let path), .folder(let path): return URL(fileURLWithPath: path).standardizedFileURL.path // AppModel.key(forPath:)
         case .android(let key), .iosCamera(let key): return key
-        case .compare, .androidApps, .iosDevice, .iosApps, .vault: return nil
+        case .compare, .androidApps, .androidPhone, .iosDevice, .iosApps, .vault: return nil
         }
     }
 }
@@ -46,6 +47,7 @@ enum DetailMode: Equatable {
     case browse
     case compare(UUID)
     case androidApps(String) // phone key
+    case androidPhone(String) // phone key
     case iosOverview(String) // UDID
     case iosApps(String) // UDID
     case vault
@@ -250,6 +252,8 @@ final class AppModel: ObservableObject {
         case .androidApps(let phoneKey):
             detailMode = .androidApps(phoneKey)
             loadPhoneApps(phoneKey)
+        case .androidPhone(let phoneKey):
+            detailMode = .androidPhone(phoneKey)
         case .volume(let path), .folder(let path):
             detailMode = .browse
             let url = URL(fileURLWithPath: path, isDirectory: true)
@@ -544,7 +548,7 @@ final class AppModel: ObservableObject {
         if let key = sidebarSelection?.sessionKey, key.hasPrefix(prefix) {
             sidebarSelection = nil
         }
-        if sidebarSelection == .androidApps(phoneKey) {
+        if sidebarSelection == .androidApps(phoneKey) || sidebarSelection == .androidPhone(phoneKey) {
             sidebarSelection = nil
             detailMode = .browse
         }
@@ -591,7 +595,7 @@ extension AppModel {
         case .android(let key):
             guard let ref = android.ref(forSessionKey: key) else { return nil }
             return CompareEndpoint.phone(ref)
-        case .compare, .androidApps, .iosDevice, .iosApps, .iosCamera, .vault:
+        case .compare, .androidApps, .androidPhone, .iosDevice, .iosApps, .iosCamera, .vault:
             return nil
         }
     }
