@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0241CD12A1842FAEB34B478B /* SidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D99D10AA23466D629C6B4F5 /* SidebarView.swift */; };
+		069F229061F74DC31AFE34B9 /* AndroidPhoneDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 07483C780B68D88CDCC831EA /* AndroidPhoneDetailView.swift */; };
 		09B0D27D905717224316BB7A /* AndroidSidebarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F18575AC88CF2440DAD518F1 /* AndroidSidebarViews.swift */; };
 		2228080245250B41A5808D62 /* TreemapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1F5BA0A479089058B5C80A /* TreemapView.swift */; };
 		37D27688154FEBB99B459C62 /* IgnorePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = E58D4E46B8310073EC3A554C /* IgnorePreferences.swift */; };
@@ -49,6 +50,7 @@
 		00E78B8F4B21F27D45010A15 /* MacDiskMapKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MacDiskMapKit; path = MacDiskMapKit; sourceTree = SOURCE_ROOT; };
 		03F7F02F0FE59A61886169A6 /* CompareSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompareSession.swift; sourceTree = "<group>"; };
 		05EB0FA313571D3FCA16DCF0 /* ScanSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSession.swift; sourceTree = "<group>"; };
+		07483C780B68D88CDCC831EA /* AndroidPhoneDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidPhoneDetailView.swift; sourceTree = "<group>"; };
 		15A349B1E911B29C975DA949 /* AppsPageLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsPageLayout.swift; sourceTree = "<group>"; };
 		164907842BDCBEF1A71A97C1 /* AndroidApps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AndroidApps.swift; sourceTree = "<group>"; };
 		17D8682822C2FED4D3FD86C9 /* SafetyViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafetyViews.swift; sourceTree = "<group>"; };
@@ -149,6 +151,7 @@
 			isa = PBXGroup;
 			children = (
 				E2644C02816200111F0DA4B9 /* AboutView.swift */,
+				07483C780B68D88CDCC831EA /* AndroidPhoneDetailView.swift */,
 				F18575AC88CF2440DAD518F1 /* AndroidSidebarViews.swift */,
 				86B778CA12F7EB4D42209D59 /* AppRemovalViews.swift */,
 				15A349B1E911B29C975DA949 /* AppsPageLayout.swift */,
@@ -318,6 +321,7 @@
 				C0EE1937FAA27C285C110B6F /* AboutView.swift in Sources */,
 				69AF7E1FB6EF3146AE5FD60E /* AndroidApps.swift in Sources */,
 				62833E4DA6EDAFEBB6D2946B /* AndroidDevices.swift in Sources */,
+				069F229061F74DC31AFE34B9 /* AndroidPhoneDetailView.swift in Sources */,
 				09B0D27D905717224316BB7A /* AndroidSidebarViews.swift in Sources */,
 				901A86B511C98F76435AAA73 /* AppModel.swift in Sources */,
 				819CCAC9A2048FBB52897B27 /* AppRemoval.swift in Sources */,

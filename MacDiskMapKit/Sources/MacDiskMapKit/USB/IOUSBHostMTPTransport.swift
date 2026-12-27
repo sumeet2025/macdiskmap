@@ -61,10 +61,13 @@ public final class IOUSBHostMTPTransport: MTPTransport {
             return try IOUSBHostInterface(__ioService: service, options: [], queue: ioQueue, interestHandler: nil)
         } catch {
             let code = IOReturnCode.code(of: error)
-            guard code == IOReturnCode.exclusiveAccess || code == IOReturnCode.notPermitted else {
+            let owner = USBRegistry.exclusiveOwner(of: service)
+            guard let holder = USBInterfaceOwner.holder(openErrorCode: code, exclusiveOwner: owner) else {
                 throw MTPError.transport("Couldn't open the phone's USB interface: \(error.localizedDescription)")
             }
-            let owner = USBRegistry.exclusiveOwner(of: service)
+            if case .driver(let name) = holder {
+                throw MTPError.deviceHeldByDriver(owner: name)
+            }
             // macOS's own camera daemon claims still-image interfaces and gives them up when asked.
             // Never seize from another app (Android File Transfer, OpenMTP): the user should quit it.
             if let owner, USBRegistry.isSystemImageCapture(owner),

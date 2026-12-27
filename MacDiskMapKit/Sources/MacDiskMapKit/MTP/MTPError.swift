@@ -14,6 +14,8 @@ public enum MTPError: Error, LocalizedError, Equatable, Sendable {
     case transport(String)
     /// Another app holds the phone's MTP interface.
     case deviceBusy(owner: String?)
+    /// A USB driver (DriverKit system extension), such as Samsung Smart Switch's, holds the phone's MTP interface.
+    case deviceHeldByDriver(owner: String)
     /// The phone was unplugged or re-enumerated.
     case deviceDisconnected
     /// No MTP interface could be found or opened.
@@ -36,6 +38,8 @@ public enum MTPError: Error, LocalizedError, Equatable, Sendable {
         case .deviceBusy(let owner):
             let who = owner.map { " (\($0))" } ?? ""
             return "Another app is using the phone's USB connection\(who). Quit Android File Transfer and its menu-bar helper, Android File Transfer Agent, and any other phone apps such as OpenMTP, then click Connect."
+        case .deviceHeldByDriver(let owner):
+            return "\(owner.prefix(1).uppercased() + owner.dropFirst()) is holding the phone's USB connection, so MacDiskMap can't open it. Click the phone in the sidebar to see what to do."
         case .deviceDisconnected:
             return "The phone was disconnected."
         case .interfaceNotFound:

@@ -189,6 +189,7 @@ public final class ADBDevice: ADBShell {
         case MTPError.timeout: return ADBError.timeout
         case MTPError.deviceDisconnected, MTPError.notConnected: return ADBError.disconnected
         case MTPError.deviceBusy(let owner): return ADBError.busy(owner: owner)
+        case MTPError.deviceHeldByDriver(let owner): return ADBError.busy(owner: owner)
         default: return error
         }
     }

@@ -186,10 +186,7 @@ enum USBRegistry {
 
     /// "pid 512, Android File Transfer Agent" → "Android File Transfer Agent".
     static func friendlyOwnerName(_ owner: String) -> String {
-        if let comma = owner.firstIndex(of: ","), owner.lowercased().hasPrefix("pid") {
-            return owner[owner.index(after: comma)...].trimmingCharacters(in: .whitespaces)
-        }
-        return owner
+        USBInterfaceOwner.friendlyName(owner)
     }
 }
 

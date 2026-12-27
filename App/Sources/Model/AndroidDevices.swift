@@ -51,6 +51,11 @@ struct AndroidPhone: Identifiable, Equatable {
     var name: String
     var state: AndroidPhoneState
     var storages: [MTPStorageInfo]
+    /// Set when the busy holder is a USB driver (such as Samsung Smart Switch's) rather than an app.
+    var heldByDriver = false
+    /// Set after the user clicks Try Again or Connect and the phone still couldn't be opened,
+    /// so the retry is visible even though the error is the same.
+    var retryNote: String?
     /// The phone is in PTP ("Transfer photos") mode, so only photo folders are visible.
     var photosOnly = false
 
@@ -78,6 +83,8 @@ final class AndroidDeviceStore: ObservableObject {
     /// Interface each connection was opened on, to notice re-enumeration (mode change, replug).
     private var connectedInterface: [String: UInt64] = [:]
     private var connectAttempt: [String: Int] = [:]
+    /// Phones whose current connection attempt was started by Try Again or Connect.
+    private var userRetries: Set<String> = []
     private var lockPoll: Task<Void, Never>?
     #if canImport(IOUSBHost)
     private var watcher: USBHotPlugWatcher?
@@ -136,17 +143,27 @@ final class AndroidDeviceStore: ObservableObject {
 
     // MARK: Connecting
 
-    func connect(_ key: String) {
-        guard let candidate = candidates[key] else { return }
+    func connect(_ key: String, userInitiated: Bool = false) {
+        guard let candidate = candidates[key] else {
+            if userInitiated { update(key) { $0.retryNote = "Couldn't try again: the phone isn't plugged in." } }
+            return
+        }
         guard let interfaceID = candidate.mtpInterfaceRegistryID else {
-            update(key) { $0.state = .notInFileTransfer }
+            update(key) {
+                $0.state = .notInFileTransfer
+                $0.retryNote = userInitiated ? "Checked again: the phone still isn't offering File Transfer." : nil
+            }
             return
         }
         disconnect(key)
         let attempt = (connectAttempt[key] ?? 0) + 1
         connectAttempt[key] = attempt
         connectedInterface[key] = interfaceID
-        update(key) { $0.state = .connecting }
+        if userInitiated { userRetries.insert(key) } else { userRetries.remove(key) }
+        update(key) {
+            $0.state = .connecting
+            $0.retryNote = nil
+        }
 
         Task { @MainActor [weak self] in
             let outcome = await Self.open(interfaceID: interfaceID, label: "MacDiskMap.MTP.\(key)")
@@ -208,6 +225,7 @@ final class AndroidDeviceStore: ObservableObject {
     private func finishConnect(_ key: String, attempt: Int, outcome: Result<Opened, Error>) {
         guard connectAttempt[key] == attempt, candidates[key] != nil else {
             if case .success(let opened) = outcome { opened.connection.close() } // superseded or unplugged
+            userRetries.remove(key)
             return
         }
         switch outcome {
@@ -218,16 +236,37 @@ final class AndroidDeviceStore: ObservableObject {
                 if !name.isEmpty { $0.name = name }
                 $0.photosOnly = !opened.info.isMTP
             }
+            userRetries.remove(key)
+            update(key) { $0.retryNote = nil; $0.heldByDriver = false }
             applyStorages(opened.storages, key: key, connection: opened.connection)
         case .failure(let error):
             connectedInterface[key] = nil
             let state: AndroidPhoneState
+            var driver = false
             switch error as? MTPError {
             case .deviceBusy(let owner)?: state = .busy(owner: owner)
+            case .deviceHeldByDriver(let owner)?:
+                state = .busy(owner: owner)
+                driver = true
             case .interfaceNotFound?: state = .notInFileTransfer
             default: state = .failed(error.localizedDescription)
             }
-            update(key) { $0.state = state }
+            let retried = userRetries.remove(key) != nil
+            update(key) {
+                $0.state = state
+                $0.heldByDriver = driver
+                $0.retryNote = retried ? Self.retryNote(for: state) : nil
+            }
+        }
+    }
+
+    static func retryNote(for state: AndroidPhoneState, at date: Date = Date()) -> String {
+        let time = date.formatted(date: .omitted, time: .standard)
+        switch state {
+        case .busy, .failed, .notInFileTransfer:
+            return "Tried again at \(time). The phone still couldn't be opened."
+        default:
+            return "Tried again at \(time)."
         }
     }
 
