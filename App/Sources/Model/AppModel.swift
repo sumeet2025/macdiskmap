@@ -235,6 +235,26 @@ final class AppModel: ObservableObject {
             .max { $0.url.path.count < $1.url.path.count }
     }
 
+    /// True when the current scan is a whole mounted volume, not a folder on it.
+    /// Only then can the scanned total be compared with the volume's used space.
+    var scanIsWholeVolume: Bool {
+        guard let root = scanRoot, root.isFileURL, let volume = currentVolume else { return false }
+        return Self.isVolumeRoot(root, of: volume)
+    }
+
+    /// A scan root is the volume itself when it is the volume's mount point. The startup disk can
+    /// also be reached as `/System/Volumes/Data`, or through a symlink such as `/Volumes/Macintosh HD`.
+    static func isVolumeRoot(_ root: URL, of volume: VolumeInfo) -> Bool {
+        let mount = volume.url.standardizedFileURL.path
+        var candidates: Set<String> = [mount, volume.url.resolvingSymlinksInPath().standardizedFileURL.path]
+        if volume.isRootFileSystem || mount == "/" || mount == Firmlinks.dataVolumeRoot {
+            candidates.insert("/")
+            candidates.insert(Firmlinks.dataVolumeRoot)
+        }
+        let paths = [root.standardizedFileURL.path, root.resolvingSymlinksInPath().standardizedFileURL.path]
+        return paths.contains { candidates.contains($0) }
+    }
+
     // MARK: Volumes
 
     func refreshVolumes() {

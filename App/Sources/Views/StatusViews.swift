@@ -260,7 +260,8 @@ struct ScanSummaryHeader: View {
                         .font(.title3.weight(.semibold))
                         .monospacedDigit()
                 }
-                if let volume = model.currentVolume, let used = volume.usedCapacity {
+                // A folder's total can't be compared with the whole volume's used space.
+                if model.scanIsWholeVolume, let volume = model.currentVolume, let used = volume.usedCapacity {
                     Divider().frame(height: 30)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("\(volume.name) used")
