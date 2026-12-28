@@ -247,9 +247,11 @@ final class AppModel: ObservableObject {
     static func isVolumeRoot(_ root: URL, of volume: VolumeInfo) -> Bool {
         let mount = volume.url.standardizedFileURL.path
         var candidates: Set<String> = [mount, volume.url.resolvingSymlinksInPath().standardizedFileURL.path]
-        if volume.isRootFileSystem || mount == "/" || mount == Firmlinks.dataVolumeRoot {
+        // Firmlinks.dataVolumeRoot is internal to MacDiskMapKit, so the path is written here.
+        let dataVolumeRoot = "/System/Volumes/Data"
+        if volume.isRootFileSystem || mount == "/" || mount == dataVolumeRoot {
             candidates.insert("/")
-            candidates.insert(Firmlinks.dataVolumeRoot)
+            candidates.insert(dataVolumeRoot)
         }
         let paths = [root.standardizedFileURL.path, root.resolvingSymlinksInPath().standardizedFileURL.path]
         return paths.contains { candidates.contains($0) }
