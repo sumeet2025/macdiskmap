@@ -233,10 +233,12 @@ struct NodeContextMenu: View {
         if !model.isShowingIOS {
             Divider()
             Button(model.isShowingPhone ? "Delete from Phone…" : "Delete…") {
-                if !selectedIDs.isEmpty, let session = model.currentSession {
-                    session.selectedIDs = selectedIDs
-                } else if let session = model.currentSession, session.selectedIDs.isEmpty {
-                    session.selectedIDs = [node.id]
+                if let session = model.currentSession {
+                    if !selectedIDs.isEmpty {
+                        session.selectedIDs = selectedIDs
+                    } else if !session.selectedIDs.contains(node.id) {
+                        session.selectedIDs = [node.id]
+                    }
                 }
                 model.beginBrowseDeletion()
             }

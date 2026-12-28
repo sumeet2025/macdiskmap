@@ -105,4 +105,11 @@ final class SafetyTests: XCTestCase {
         XCTAssertEqual([SafetyLevel.protected, .safe, .unknown, .checkFirst].max(), .protected)
         XCTAssertLessThan(SafetyLevel.safe, SafetyLevel.unknown)
     }
+
+    func testClassifyForDeletionIsCaseInsensitive() {
+        let library = classifier.classifyForDeletion("/users/SAM/library")
+        XCTAssertEqual(library.level, .protected)
+        XCTAssertTrue(library.why.contains("/Users/sam/Library/Keychains"))
+        XCTAssertEqual(classifier.classifyForDeletion("/USERS").level, .protected)
+    }
 }
