@@ -183,4 +183,35 @@ final class DuplicateFinderTests: XCTestCase {
         let all = Set(groups[0].files.map(\.path))
         XCTAssertEqual(DuplicateFinder.bytes(of: all, in: groups), 200)
     }
+
+    func testSkipsDatalessZeroBlockFiles() async throws {
+        // Create two identical sparse (zero-block) files to simulate dataless cloud placeholders.
+        for name in ["cloud1.bin", "cloud2.bin"] {
+            let url = base.appendingPathComponent(name)
+            _ = FileManager.default.createFile(atPath: url.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: url)
+            try handle.truncate(atOffset: 1024 * 1024)
+            try handle.close()
+        }
+        let root = try await scan()
+        let report = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: root)
+        XCTAssertTrue(report.groups.isEmpty)
+        XCTAssertEqual(report.skippedDataless, 2)
+    }
+
+    func testSmallFileGroupSurvivesDisappearedFirstFile() async throws {
+        let data = Data("small duplicate content".utf8)
+        let a = try write("a.txt", data)
+        try write("b.txt", data)
+        try write("c.txt", data)
+        let root = try await scan()
+        // Delete the first copy after scanning so it's missing when DuplicateFinder reads files.
+        try FileManager.default.removeItem(at: a)
+
+        let report = DuplicateFinder(minimumSize: 1, exclusions: .none).find(in: root)
+        XCTAssertEqual(report.unreadable, [a.standardizedFileURL.path])
+        XCTAssertEqual(report.groups.count, 1)
+        XCTAssertEqual(report.groups[0].id, ContentHasher.hex(data))
+        XCTAssertEqual(report.groups[0].files.map(\.name), ["b.txt", "c.txt"])
+    }
 }
