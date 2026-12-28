@@ -275,6 +275,18 @@ final class DuplicatesStore: ObservableObject {
         }
     }
 
+    /// Searches one folder of this scan, for Find Duplicates in This Folder.
+    /// A folder that is the scan root searches the whole scan.
+    func searchFolder(_ folder: FileNode) {
+        guard let scanRoot else { return }
+        if folder.id == scanRoot.id {
+            choose(scope: .wholeScan)
+        } else {
+            choose(scope: .folders([folder.id]))
+        }
+        start()
+    }
+
     /// The folders the current scope searches.
     var scopeNodes: [FileNode] {
         guard let scanRoot else { return [] }

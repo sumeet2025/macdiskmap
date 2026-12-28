@@ -225,6 +225,13 @@ struct NodeContextMenu: View {
         if node.isDirectory {
             Button("Show in Treemap") { model.setFocus(node) }
         }
+        if model.isMacFolder(node) {
+            Divider()
+            Button("Compare This Folder…") { model.compareFolder(node.url) }
+            Button("Find Duplicates in This Folder") { model.findDuplicates(in: node) }
+            Button("Scan This Folder") { model.scanFolder(node.url) }
+            Divider()
+        }
         if model.canRevealInFinder(node) {
             Button("Quick Look") { model.quickLook(node, selectedIDs: selectedIDs) }
             Button("Reveal in Finder") { model.revealInFinder(node) }

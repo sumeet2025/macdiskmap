@@ -106,6 +106,8 @@ final class AppModel: ObservableObject {
     let safety = SafetyClassifier()
     /// Duplicate searches, by scan session key.
     @Published private(set) var duplicateStores: [String: DuplicatesStore] = [:]
+    /// A sidebar folder or drive whose duplicate search should open once its scan has finished.
+    private var pendingDuplicatesKey: String?
     private var duplicateObservers: [String: AnyCancellable] = [:]
 
     private static let showDiskImagesKey = "MacDiskMap.showDiskImages"
@@ -233,6 +235,28 @@ final class AppModel: ObservableObject {
             .max { $0.url.path.count < $1.url.path.count }
     }
 
+    /// True when the current scan is a whole mounted volume, not a folder on it.
+    /// Only then can the scanned total be compared with the volume's used space.
+    var scanIsWholeVolume: Bool {
+        guard let root = scanRoot, root.isFileURL, let volume = currentVolume else { return false }
+        return Self.isVolumeRoot(root, of: volume)
+    }
+
+    /// A scan root is the volume itself when it is the volume's mount point. The startup disk can
+    /// also be reached as `/System/Volumes/Data`, or through a symlink such as `/Volumes/Macintosh HD`.
+    static func isVolumeRoot(_ root: URL, of volume: VolumeInfo) -> Bool {
+        let mount = volume.url.standardizedFileURL.path
+        var candidates: Set<String> = [mount, volume.url.resolvingSymlinksInPath().standardizedFileURL.path]
+        // Firmlinks.dataVolumeRoot is internal to MacDiskMapKit, so the path is written here.
+        let dataVolumeRoot = "/System/Volumes/Data"
+        if volume.isRootFileSystem || mount == "/" || mount == dataVolumeRoot {
+            candidates.insert("/")
+            candidates.insert(dataVolumeRoot)
+        }
+        let paths = [root.standardizedFileURL.path, root.resolvingSymlinksInPath().standardizedFileURL.path]
+        return paths.contains { candidates.contains($0) }
+    }
+
     // MARK: Volumes
 
     func refreshVolumes() {
@@ -246,6 +270,10 @@ final class AppModel: ObservableObject {
     /// otherwise starts a scan. Never restarts a scan that is already running or finished.
     func sidebarSelectionChanged(_ item: SidebarItem?) {
         guard let item else { return }
+        // Choosing something else drops a duplicate search that was waiting for a scan.
+        if let pending = pendingDuplicatesKey, item.sessionKey != pending {
+            pendingDuplicatesKey = nil
+        }
         switch item {
         case .compare(let id):
             detailMode = .compare(id)
@@ -269,6 +297,7 @@ final class AppModel: ObservableObject {
                 observe(session)
                 startScan(session)
             }
+            openPendingDuplicatesIfReady(key)
         case .android(let key):
             detailMode = .browse
             if let session = sessions[key] {
@@ -438,6 +467,9 @@ final class AppModel: ObservableObject {
         session.treeRevision += 1
         session.phase = .finished
         fullDiskAccessGranted = FullDiskAccess.isGranted()
+        if let key = pendingDuplicatesKey, sessions[key] === session {
+            openPendingDuplicatesIfReady(key)
+        }
     }
 
     private func finishScanInterrupted(_ session: ScanSession, generation: Int, cancelled: Bool, message: String?) {
@@ -448,6 +480,14 @@ final class AppModel: ObservableObject {
             session.phase = .cancelled
         } else {
             session.phase = .failed(message ?? "Unknown error")
+        }
+        if let key = pendingDuplicatesKey, sessions[key] === session {
+            if session.phase == .finished {
+                // The rescan stopped, but the previous scan is still shown, so search that.
+                openPendingDuplicatesIfReady(key)
+            } else {
+                pendingDuplicatesKey = nil
+            }
         }
     }
 
@@ -1517,6 +1557,113 @@ extension AppModel {
         for comparison in touchedComparisons {
             await recompareInMemory(comparison)
         }
+    }
+
+
+    // MARK: Folder actions (right-click)
+
+    /// True for a folder on the Mac. Phone and iPhone folders keep their current menu.
+    func isMacFolder(_ node: FileNode) -> Bool {
+        node.isDirectory && node.url.isFileURL
+    }
+
+    /// Compare This Folder…: starts a comparison with this Mac folder on the left.
+    /// The other side is chosen at the top of the comparison, as with Compare Folders….
+    func compareFolder(_ url: URL) {
+        guard url.isFileURL else { return }
+        let session = CompareSession()
+        let endpoint = CompareEndpoint.folder(url.standardizedFileURL)
+        session.left = endpoint
+        session.leftName = displayName(for: endpoint)
+        comparisons[session.id] = session
+        comparisonOrder.append(session.id)
+        observe(session)
+        sidebarSelection = .compare(session.id)
+        detailMode = .compare(session.id)
+    }
+
+    /// Scan This Folder: scans this folder on its own and lists it under Folders,
+    /// the same way Scan Folder… does for a folder picked in the open panel.
+    func scanFolder(_ url: URL) {
+        guard url.isFileURL else { return }
+        addChosenFolder(url)
+        selectSidebarItem(sidebarItem(forMacFolder: url))
+    }
+
+    /// Find Duplicates in This Folder, for a folder in the outline or the treemap.
+    /// Searches the folder that was clicked, inside the scan that is already open.
+    func findDuplicates(in node: FileNode) {
+        guard isMacFolder(node), let session = currentSession,
+              session.phone == nil, session.iosDeviceID == nil,
+              session.phase == .finished, let root = session.root else { return }
+        let folder = root.id == node.id ? root : (root.node(withID: node.id) ?? root.node(withID: node.url.standardizedFileURL.path))
+        guard let folder, folder.isDirectory else { return }
+        showDuplicates(of: folder, in: session, key: Self.key(for: session.url))
+    }
+
+    /// Find Duplicates in This Folder, for a folder or drive in the sidebar.
+    /// Selects it, scans it first if it hasn't been scanned, then searches the whole folder.
+    func findDuplicates(inSidebarFolder url: URL) {
+        guard url.isFileURL else { return }
+        let key = Self.key(for: url)
+        pendingDuplicatesKey = key
+        let item = sidebarItem(forMacFolder: url)
+        if sidebarSelection == item {
+            sidebarSelectionChanged(item)
+        } else {
+            selectSidebarItem(item)
+        }
+    }
+
+    /// The sidebar row for a Mac folder: its drive row when the folder is a mounted drive.
+    private func sidebarItem(forMacFolder url: URL) -> SidebarItem {
+        let key = Self.key(for: url)
+        if let volume = volumes.first(where: { Self.key(for: $0.url) == key }) {
+            return .volume(volume.url.path)
+        }
+        return .folder(url.standardizedFileURL.path)
+    }
+
+    private func selectSidebarItem(_ item: SidebarItem) {
+        if sidebarSelection == item {
+            sidebarSelectionChanged(item)
+        } else {
+            sidebarSelection = item // the sidebar's onChange calls sidebarSelectionChanged
+        }
+    }
+
+    /// Opens the waiting duplicate search once the sidebar folder's scan has finished.
+    private func openPendingDuplicatesIfReady(_ key: String) {
+        guard pendingDuplicatesKey == key, let session = sessions[key],
+              session.phone == nil, session.iosDeviceID == nil else { return }
+        if session.phase == .idle {
+            startScan(session)
+            return
+        }
+        guard session.phase == .finished, let root = session.root else {
+            if session.phase != .scanning { pendingDuplicatesKey = nil }
+            return
+        }
+        pendingDuplicatesKey = nil
+        showDuplicates(of: root, in: session, key: key)
+    }
+
+    private func showDuplicates(of folder: FileNode, in session: ScanSession, key: String) {
+        guard let root = session.root else { return }
+        let store: DuplicatesStore
+        if let existing = duplicateStores[key] {
+            store = existing
+        } else {
+            store = DuplicatesStore(sessionKey: key, rootName: session.url.path)
+            duplicateStores[key] = store
+            duplicateObservers[key] = store.objectWillChange.sink { [weak self] _ in
+                let model = self
+                Task { @MainActor in model?.objectWillChange.send() }
+            }
+        }
+        detailMode = .duplicates(key)
+        store.updateContext(root: root, focus: session.focus)
+        store.searchFolder(folder)
     }
 
     // MARK: Duplicates

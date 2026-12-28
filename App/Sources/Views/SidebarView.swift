@@ -15,6 +15,9 @@ struct SidebarView: View {
                         ScanStateBadge(session: model.sessions[AppModel.key(for: volume.url)])
                     }
                     .tag(SidebarItem.volume(volume.url.path))
+                    .contextMenu {
+                        SidebarFolderActions(url: volume.url)
+                    }
                 }
             }
             AndroidSidebarSection(store: model.android)
@@ -34,6 +37,8 @@ struct SidebarView: View {
                         }
                         .tag(SidebarItem.folder(folder.standardizedFileURL.path))
                         .contextMenu {
+                            SidebarFolderActions(url: folder)
+                            Divider()
                             Button("Remove from Sidebar") { model.removeChosenFolder(folder) }
                         }
                     }
@@ -54,6 +59,9 @@ struct SidebarView: View {
                             ScanStateBadge(session: model.sessions[AppModel.key(for: volume.url)])
                         }
                         .tag(SidebarItem.volume(volume.url.path))
+                        .contextMenu {
+                            SidebarFolderActions(url: volume.url)
+                        }
                     }
                 }
             }
@@ -394,5 +402,17 @@ private struct LiveScanBadge: View {
         }
         // ProgressView in a List can keep spinning if the view identity doesn't change when it stops.
         .id("\(session.id)-\(session.phase)-\(session.generation)-\(session.scannedAt?.timeIntervalSince1970 ?? 0)")
+    }
+}
+
+/// Folder actions for a drive or a folder in the sidebar.
+struct SidebarFolderActions: View {
+    @EnvironmentObject private var model: AppModel
+    let url: URL
+
+    var body: some View {
+        Button("Compare This Folder…") { model.compareFolder(url) }
+        Button("Find Duplicates in This Folder") { model.findDuplicates(inSidebarFolder: url) }
+        Button("Scan This Folder") { model.scanFolder(url) }
     }
 }
