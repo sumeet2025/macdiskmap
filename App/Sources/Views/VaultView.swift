@@ -22,7 +22,7 @@ struct VaultView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                     Text(notice)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(3)
                     Spacer()
                     Button("Dismiss") { store.notice = nil }
                         .buttonStyle(.borderless)

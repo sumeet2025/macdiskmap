@@ -201,14 +201,17 @@ public final class Vault: @unchecked Sendable {
 
     public let locator: VaultLocator
     public let registryURL: URL
+    public let volumesDirectory: String
     private let now: @Sendable () -> Date
     private let lock = NSRecursiveLock()
     private let fileManager = FileManager.default
 
     public init(locator: VaultLocator = VaultLocator(), registryURL: URL = Vault.defaultRegistryURL,
+                volumesDirectory: String = "/Volumes",
                 now: @escaping @Sendable () -> Date = { Date() }) {
         self.locator = locator
         self.registryURL = registryURL
+        self.volumesDirectory = VaultLocator.clean(volumesDirectory)
         self.now = now
     }
 
@@ -238,6 +241,7 @@ public final class Vault: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         try prepare(location.vaultRoot)
+        var manifest = try loadManifest(location.vaultRoot)
         let item = VaultItem(batchID: batch,
                              originalPath: path,
                              volumeRelativePath: VaultLocator.relative(path, to: location.volumeRoot),
@@ -256,7 +260,6 @@ public final class Vault: @unchecked Sendable {
             if code == EXDEV { throw VaultError.differentVolume(path) }
             throw VaultError.moveFailed(path, POSIX.errorDescription(code))
         }
-        var manifest = loadManifest(location.vaultRoot)
         manifest.items.append(item)
         do {
             try saveManifest(manifest, root: location.vaultRoot)
@@ -274,15 +277,25 @@ public final class Vault: @unchecked Sendable {
 
     /// Everything in every known vault, newest first. Entries whose files have gone missing are dropped.
     public func items() -> [VaultItem] {
+        itemsWithErrors().items
+    }
+
+    /// Everything in every known vault, newest first, along with any manifest errors encountered.
+    public func itemsWithErrors() -> (items: [VaultItem], errors: [String]) {
         lock.lock()
         defer { lock.unlock() }
         var result: [VaultItem] = []
+        var errors: [String] = []
         for root in knownRoots() {
             var isDirectory: ObjCBool = false
             guard fileManager.fileExists(atPath: root, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
-            result.append(contentsOf: loadItems(root))
+            do {
+                result.append(contentsOf: try loadItems(root))
+            } catch {
+                errors.append(error.localizedDescription)
+            }
         }
-        return result.sorted { $0.deletedAt > $1.deletedAt }
+        return (result.sorted { $0.deletedAt > $1.deletedAt }, errors)
     }
 
     public func items(inBatch batch: UUID) -> [VaultItem] {
@@ -309,24 +322,42 @@ public final class Vault: @unchecked Sendable {
             removeFromManifest([item.id], root: item.vaultRoot)
             throw VaultError.notFound(item.originalPath)
         }
-        var destination = item.originalPath
-        if POSIX.lstatPath(destination).status == 0 {
-            guard onConflict == .keepBoth else { throw VaultError.originalExists(destination) }
-            let folder = item.originalFolder
-            let free = Self.restoredName(item.name) { candidate in
-                POSIX.lstatPath(VaultLocator.join(folder, candidate)).status == 0
-            }
-            destination = VaultLocator.join(folder, free)
-        }
+        let folder = item.originalFolder
         do {
-            try fileManager.createDirectory(atPath: (destination as NSString).deletingLastPathComponent,
-                                            withIntermediateDirectories: true)
+            try fileManager.createDirectory(atPath: folder, withIntermediateDirectories: true)
         } catch {
             throw VaultError.moveFailed(item.originalPath, error.localizedDescription)
         }
-        if rename(item.storedPath, destination) != 0 {
-            let code = POSIX.currentErrno
-            throw VaultError.moveFailed(item.originalPath, POSIX.errorDescription(code))
+        var destination = item.originalPath
+        let maxAttempts = onConflict == .keepBoth ? 16 : 1
+        var moved = false
+        for _ in 0..<maxAttempts {
+            if POSIX.lstatPath(destination).status == 0 {
+                guard onConflict == .keepBoth else { throw VaultError.originalExists(destination) }
+                let free = Self.restoredName(item.name) { candidate in
+                    POSIX.lstatPath(VaultLocator.join(folder, candidate)).status == 0
+                }
+                destination = VaultLocator.join(folder, free)
+            }
+            let err = Self.renameExclusive(from: item.storedPath, to: destination)
+            if err == 0 {
+                moved = true
+                break
+            }
+            if err == EEXIST {
+                if onConflict == .fail {
+                    throw VaultError.originalExists(destination)
+                }
+                let free = Self.restoredName(item.name) { candidate in
+                    POSIX.lstatPath(VaultLocator.join(folder, candidate)).status == 0
+                }
+                destination = VaultLocator.join(folder, free)
+                continue
+            }
+            throw VaultError.moveFailed(item.originalPath, POSIX.errorDescription(err))
+        }
+        if !moved {
+            throw VaultError.originalExists(destination)
         }
         try? fileManager.removeItem(atPath: item.containerPath)
         removeFromManifest([item.id], root: item.vaultRoot)
@@ -431,13 +462,72 @@ public final class Vault: @unchecked Sendable {
         #endif
     }
 
+    /// Renames `source` to `destination` without overwriting an existing destination.
+    /// Returns 0 on success, or an errno value on failure.
+    private static func renameExclusive(from source: String, to destination: String) -> Int32 {
+        #if os(macOS)
+        if renamex_np(source, destination, UInt32(RENAME_EXCL)) == 0 {
+            return 0
+        }
+        let code = POSIX.currentErrno
+        if code != ENOTSUP && code != EINVAL {
+            return code
+        }
+        #endif
+        if POSIX.lstatPath(destination).status == 0 {
+            return EEXIST
+        }
+        return rename(source, destination) == 0 ? 0 : POSIX.currentErrno
+    }
+
     private func manifestPath(_ root: String) -> String { root + "/manifest.json" }
 
-    private func loadManifest(_ root: String) -> Manifest {
-        guard let data = fileManager.contents(atPath: manifestPath(root)) else { return Manifest() }
+    private func loadManifest(_ root: String) throws -> Manifest {
+        let path = manifestPath(root)
+        guard POSIX.lstatPath(path).status == 0 else { return Manifest() }
+        let data: Data
+        do {
+            data = try Data(contentsOf: URL(fileURLWithPath: path))
+        } catch {
+            throw VaultError.manifest("Couldn't read \(path): \(error.localizedDescription)")
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode(Manifest.self, from: data)) ?? Manifest()
+        do {
+            return try decoder.decode(Manifest.self, from: data)
+        } catch {
+            let backup = backupCorruptManifest(data: data, root: root)
+            if let backup {
+                throw VaultError.manifest("Manifest at \(path) is corrupt (backed up to \(backup)): \(error.localizedDescription)")
+            }
+            throw VaultError.manifest("Manifest at \(path) is corrupt: \(error.localizedDescription)")
+        }
+    }
+
+    /// Saves a copy of corrupt manifest bytes beside `manifest.json` unless an identical backup already exists.
+    private func backupCorruptManifest(data: Data, root: String) -> String? {
+        if let existing = try? fileManager.contentsOfDirectory(atPath: root) {
+            for name in existing where name.hasPrefix("manifest.corrupt") && name.hasSuffix(".json") {
+                if let saved = fileManager.contents(atPath: VaultLocator.join(root, name)), saved == data {
+                    return name
+                }
+            }
+        }
+        var attempt = 1
+        while attempt < 1000 {
+            let name = attempt == 1 ? "manifest.corrupt.json" : "manifest.corrupt-(attempt).json"
+            let path = VaultLocator.join(root, name)
+            if POSIX.lstatPath(path).status != 0 {
+                do {
+                    try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+                    return name
+                } catch {
+                    return nil
+                }
+            }
+            attempt += 1
+        }
+        return nil
     }
 
     private func saveManifest(_ manifest: Manifest, root: String) throws {
@@ -449,8 +539,8 @@ public final class Vault: @unchecked Sendable {
     }
 
     /// Items in one vault, re-based onto where its volume is mounted now. Drops missing ones.
-    private func loadItems(_ root: String) -> [VaultItem] {
-        var manifest = loadManifest(root)
+    private func loadItems(_ root: String) throws -> [VaultItem] {
+        var manifest = try loadManifest(root)
         let volume = locator.volumeRoot(forVault: root)
         var kept: [VaultItem] = []
         var changed = false
@@ -471,8 +561,7 @@ public final class Vault: @unchecked Sendable {
     }
 
     private func removeFromManifest(_ ids: [UUID], root: String) {
-        guard !ids.isEmpty else { return }
-        var manifest = loadManifest(root)
+        guard !ids.isEmpty, var manifest = try? loadManifest(root) else { return }
         let drop = Set(ids)
         manifest.items.removeAll { drop.contains($0.id) }
         try? saveManifest(manifest, root: root)
@@ -483,6 +572,18 @@ public final class Vault: @unchecked Sendable {
         if let data = fileManager.contents(atPath: registryURL.path),
            let saved = try? JSONDecoder().decode([String].self, from: data) {
             for root in saved where !roots.contains(root) { roots.append(root) }
+        }
+        if let entries = try? fileManager.contentsOfDirectory(atPath: volumesDirectory) {
+            for entry in entries.sorted() {
+                let candidate = VaultLocator.clean(
+                    VaultLocator.join(VaultLocator.join(volumesDirectory, entry), VaultLocator.folderName)
+                )
+                guard !roots.contains(candidate) else { continue }
+                let (status, info) = POSIX.lstatPath(candidate)
+                if status == 0 && POSIX.kind(of: info.st_mode) == .directory {
+                    roots.append(candidate)
+                }
+            }
         }
         return roots
     }
