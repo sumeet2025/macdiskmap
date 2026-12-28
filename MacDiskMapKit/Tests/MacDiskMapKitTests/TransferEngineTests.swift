@@ -306,4 +306,60 @@ final class MacTransferTests: TransferTestCase {
         XCTAssertEqual(read(left, "e/a.txt"), "A")
         XCTAssertTrue(trashed.isEmpty)
     }
+
+    func testCopyPreservesPOSIXPermissions() async throws {
+        try write(left, "run.sh", "#!/bin/sh\necho hi\n")
+        let script = left.appendingPathComponent("run.sh")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+
+        let (_, report) = run(["run.sh"], try await compare(), kind: .copy)
+        XCTAssertTrue(report.succeeded, "\(report.failures)")
+        let dest = right.appendingPathComponent("run.sh")
+        let attrs = try FileManager.default.attributesOfItem(atPath: dest.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        XCTAssertEqual(perms, 0o755)
+    }
+
+    func testBrokenSymlinkAtDestinationIsHandledSafely() throws {
+        let (_, rightEP) = macEndpoints()
+        let broken = right.appendingPathComponent("dangling.txt")
+        try FileManager.default.createSymbolicLink(atPath: broken.path, withDestinationPath: "/nonexistent/target/file")
+
+        // uniqueRelativePath recognizes the broken symlink as occupied.
+        XCTAssertEqual(try rightEP.uniqueRelativePath(for: "dangling.txt"), "dangling copy.txt")
+
+        // ensureFolder refuses to treat a broken symlink as an empty slot or directory.
+        XCTAssertThrowsError(try rightEP.ensureFolder("dangling.txt", existing: nil))
+
+        // store without replacing refuses to clobber the broken symlink.
+        try write(left, "src.txt", "hello")
+        let src = left.appendingPathComponent("src.txt")
+        XCTAssertThrowsError(try rightEP.store(from: src, consume: false, relativePath: "dangling.txt",
+                                               size: 5, modified: nil, replacing: nil,
+                                               progress: { _ in }, isCancelled: { false }))
+
+        // store with replacing trashes the broken symlink and writes the new file.
+        let placeholder = TransferEntry(relativePath: "dangling.txt", name: "dangling.txt",
+                                        side: CompareSide(url: broken, kind: .symbolicLink, logicalSize: 0,
+                                                          allocatedSize: 0, modificationDate: nil, isReadable: true))
+        let stored = try rightEP.store(from: src, consume: false, relativePath: "dangling.txt",
+                                       size: 5, modified: nil, replacing: placeholder,
+                                       progress: { _ in }, isCancelled: { false })
+        XCTAssertEqual(stored, 5)
+        XCTAssertEqual(read(right, "dangling.txt"), "hello")
+
+        // moveHere with replacing also trashes a broken symlink before moving.
+        let broken2 = right.appendingPathComponent("dangling2.txt")
+        try FileManager.default.createSymbolicLink(atPath: broken2.path, withDestinationPath: "/nonexistent/target/file2")
+        try write(left, "move.txt", "moved")
+        let moveSrc = left.appendingPathComponent("move.txt")
+        let moveEntry = TransferEntry(relativePath: "move.txt", name: "move.txt",
+                                      side: CompareSide(url: moveSrc, kind: .file, logicalSize: 5,
+                                                        allocatedSize: 5, modificationDate: nil, isReadable: true))
+        let placeholder2 = TransferEntry(relativePath: "dangling2.txt", name: "dangling2.txt",
+                                         side: CompareSide(url: broken2, kind: .symbolicLink, logicalSize: 0,
+                                                           allocatedSize: 0, modificationDate: nil, isReadable: true))
+        try rightEP.moveHere(moveEntry, relativePath: "dangling2.txt", replacing: placeholder2)
+        XCTAssertEqual(read(right, "dangling2.txt"), "moved")
+    }
 }

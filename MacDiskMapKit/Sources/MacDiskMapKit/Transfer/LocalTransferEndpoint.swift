@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// The Mac's own disk, rooted at one compared folder.
 public final class LocalTransferEndpoint: TransferEndpoint {
@@ -46,10 +51,15 @@ public final class LocalTransferEndpoint: TransferEndpoint {
 
     public func ensureFolder(_ relativePath: String, existing: TransferEntry?) throws {
         let folder = url(forRelativePath: relativePath)
-        var isDirectory: ObjCBool = false
-        if fileManager.fileExists(atPath: folder.path, isDirectory: &isDirectory) {
-            guard isDirectory.boolValue else { throw TransferError.failed("“\(relativePath)” exists and isn't a folder.") }
-            return
+        let (status, info) = POSIX.lstatPath(folder.path)
+        if status == 0 {
+            let kind = POSIX.kind(of: info.st_mode)
+            if kind == .directory { return }
+            if kind == .symbolicLink {
+                let (targetStatus, targetInfo) = POSIX.statPath(folder.path)
+                if targetStatus == 0 && POSIX.kind(of: targetInfo.st_mode) == .directory { return }
+            }
+            throw TransferError.failed("“\(relativePath)” exists and isn't a folder.")
         }
         try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
     }
@@ -58,7 +68,7 @@ public final class LocalTransferEndpoint: TransferEndpoint {
         let (parent, name) = RelativePath.split(relativePath)
         let free = KeepBothNaming.firstFree(for: name) { candidate in
             let path = parent.isEmpty ? candidate : parent + "/" + candidate
-            return fileManager.fileExists(atPath: url(forRelativePath: path).path)
+            return POSIX.lstatPath(url(forRelativePath: path).path).status == 0
         }
         return parent.isEmpty ? free : parent + "/" + free
     }
@@ -83,7 +93,7 @@ public final class LocalTransferEndpoint: TransferEndpoint {
             }
         }
         do {
-            if fileManager.fileExists(atPath: destination.path) {
+            if POSIX.lstatPath(destination.path).status == 0 {
                 guard replacing != nil else {
                     throw TransferError.failed("“\(relativePath)” already exists and wasn't marked to be replaced.")
                 }
@@ -94,7 +104,15 @@ public final class LocalTransferEndpoint: TransferEndpoint {
             if !consume { try? fileManager.removeItem(at: partial) }
             throw error
         }
-        if let modified { try? fileManager.setAttributes([.modificationDate: modified], ofItemAtPath: destination.path) }
+        #if os(macOS)
+        if consume, let modified {
+            try? fileManager.setAttributes([.modificationDate: modified], ofItemAtPath: destination.path)
+        }
+        #else
+        if let modified {
+            try? fileManager.setAttributes([.modificationDate: modified], ofItemAtPath: destination.path)
+        }
+        #endif
         let attributes = try fileManager.attributesOfItem(atPath: destination.path)
         return (attributes[.size] as? NSNumber)?.int64Value ?? -1
     }
@@ -118,12 +136,13 @@ public final class LocalTransferEndpoint: TransferEndpoint {
 
     /// True when `a` and `b` are on one volume, where a move is a rename.
     public static func sameVolume(_ a: URL, _ b: URL) -> Bool {
-        func device(_ url: URL) -> Int? {
+        func device(_ url: URL) -> UInt64? {
             var probe = url
-            while !FileManager.default.fileExists(atPath: probe.path), probe.pathComponents.count > 1 {
+            while POSIX.lstatPath(probe.path).status != 0, probe.pathComponents.count > 1 {
                 probe = probe.deletingLastPathComponent()
             }
-            return ((try? FileManager.default.attributesOfItem(atPath: probe.path))?[.systemNumber] as? NSNumber)?.intValue
+            let (status, info) = POSIX.lstatPath(probe.path)
+            return status == 0 ? POSIX.deviceID(info) : nil
         }
         guard let x = device(a), let y = device(b) else { return false }
         return x == y
@@ -134,7 +153,7 @@ public final class LocalTransferEndpoint: TransferEndpoint {
     public func moveHere(_ entry: TransferEntry, relativePath: String, replacing: TransferEntry?) throws {
         let destination = url(forRelativePath: relativePath)
         try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if fileManager.fileExists(atPath: destination.path) {
+        if POSIX.lstatPath(destination.path).status == 0 {
             guard replacing != nil else { throw TransferError.failed("“\(relativePath)” already exists and wasn't marked to be replaced.") }
             try trash(destination)
         }
@@ -143,8 +162,68 @@ public final class LocalTransferEndpoint: TransferEndpoint {
 
     // MARK: Copying
 
+    #if os(macOS)
+    private final class CopyfileProgressBox {
+        let progress: (Int64) -> Void
+        let isCancelled: () -> Bool
+        var lastCopied: Int64 = 0
+
+        init(progress: @escaping (Int64) -> Void, isCancelled: @escaping () -> Bool) {
+            self.progress = progress
+            self.isCancelled = isCancelled
+        }
+    }
+    #endif
+
     static func copyChunked(from source: URL, to destination: URL, progress: (Int64) -> Void, isCancelled: () -> Bool) throws {
+        if isCancelled() { throw CancellationError() }
+        #if os(macOS)
+        try withoutActuallyEscaping(progress) { escapedProgress in
+            try withoutActuallyEscaping(isCancelled) { escapedCancel in
+                let state = copyfile_state_alloc()
+                defer { copyfile_state_free(state) }
+
+                let box = CopyfileProgressBox(progress: escapedProgress, isCancelled: escapedCancel)
+                let ctx = Unmanaged.passUnretained(box).toOpaque()
+                let callback: copyfile_callback_t = { what, stage, state, _, _, ctx in
+                    guard let ctx else { return COPYFILE_CONTINUE }
+                    let box = Unmanaged<CopyfileProgressBox>.fromOpaque(ctx).takeUnretainedValue()
+                    if box.isCancelled() { return COPYFILE_QUIT }
+                    if what == COPYFILE_COPY_DATA && stage == COPYFILE_PROGRESS, let state {
+                        var copied: off_t = 0
+                        if copyfile_state_get(state, UInt32(COPYFILE_STATE_COPIED), &copied) == 0 {
+                            let current = Int64(copied)
+                            let delta = current - box.lastCopied
+                            if delta > 0 {
+                                box.lastCopied = current
+                                box.progress(delta)
+                            }
+                        }
+                    }
+                    return COPYFILE_CONTINUE
+                }
+                copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB), unsafeBitCast(callback, to: UnsafeRawPointer.self))
+                copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CTX), ctx)
+
+                let flags = copyfile_flags_t(COPYFILE_ALL | COPYFILE_CLONE)
+                if copyfile(source.path, destination.path, state, flags) != 0 {
+                    let code = POSIX.currentErrno
+                    try? FileManager.default.removeItem(at: destination)
+                    if code == ECANCELED || escapedCancel() { throw CancellationError() }
+                    throw TransferError.failed("Couldn't copy “\(source.lastPathComponent)”: \(POSIX.errorDescription(code)).")
+                }
+                // APFS clone completes in one syscall without COPYFILE_PROGRESS callbacks; report the size.
+                if box.lastCopied == 0 {
+                    let (status, info) = POSIX.lstatPath(source.path)
+                    if status == 0 && info.st_size > 0 {
+                        escapedProgress(Int64(info.st_size))
+                    }
+                }
+            }
+        }
+        #else
         let fm = FileManager.default
+        let (srcStatus, srcInfo) = POSIX.lstatPath(source.path)
         guard fm.createFile(atPath: destination.path, contents: nil) else {
             throw TransferError.failed("Couldn't create “\(destination.lastPathComponent)”.")
         }
@@ -163,5 +242,10 @@ public final class LocalTransferEndpoint: TransferEndpoint {
             try output.write(contentsOf: chunk)
             progress(Int64(chunk.count))
         }
+        if srcStatus == 0 {
+            _ = destination.path.withCString { chmod($0, srcInfo.st_mode & 0o7777) }
+            try? fm.setAttributes([.modificationDate: POSIX.modificationDate(srcInfo)], ofItemAtPath: destination.path)
+        }
+        #endif
     }
 }
