@@ -131,15 +131,20 @@ public struct FolderComparer: Sendable {
         try Self.checkDirectory(rightPath)
 
         let start = Date()
-        let context = CompareContext(options: options, progressHandler: progress)
+        let cancel = CompareCancelFlag()
+        let context = CompareContext(options: options, cancel: cancel, progressHandler: progress)
         let leftSide = Self.side(forPath: leftPath)
         let rightSide = Self.side(forPath: rightPath)
         let root = CompareNode(relativePath: "", name: "", left: leftSide, right: rightSide, status: .folderIdentical)
 
-        try await Task.detached(priority: .userInitiated) {
-            try Self.compareDirectory(node: root, leftPath: leftPath, rightPath: rightPath, context: context)
-        }.value
-        try Task.checkCancellation()
+        try await withTaskCancellationHandler {
+            try await Task.detached(priority: .userInitiated) {
+                try Self.compareDirectory(node: root, leftPath: leftPath, rightPath: rightPath, context: context)
+            }.value
+        } onCancel: {
+            cancel.set()
+        }
+        try context.checkCancellation()
 
         root.status = root.children.contains { $0.status.isDifference } ? .folderWithDifferences : .folderIdentical
         var summary = CompareSummary()
@@ -166,7 +171,8 @@ public struct FolderComparer: Sendable {
         progress: (@Sendable (CompareProgress) -> Void)? = nil
     ) async throws -> CompareResult {
         let start = Date()
-        let context = CompareContext(options: options, progressHandler: progress)
+        let cancel = CompareCancelFlag()
+        let context = CompareContext(options: options, cancel: cancel, progressHandler: progress)
         let root = CompareNode(
             relativePath: "",
             name: "",
@@ -175,10 +181,14 @@ public struct FolderComparer: Sendable {
             status: .folderIdentical
         )
 
-        try await Task.detached(priority: .userInitiated) {
-            try Self.compareTrees(node: root, left: leftTree, right: rightTree, context: context)
-        }.value
-        try Task.checkCancellation()
+        try await withTaskCancellationHandler {
+            try await Task.detached(priority: .userInitiated) {
+                try Self.compareTrees(node: root, left: leftTree, right: rightTree, context: context)
+            }.value
+        } onCancel: {
+            cancel.set()
+        }
+        try context.checkCancellation()
 
         root.status = root.children.contains { $0.status.isDifference } ? .folderWithDifferences : .folderIdentical
         var summary = CompareSummary()
@@ -211,19 +221,24 @@ public struct FolderComparer: Sendable {
         )
     }
 
+    /// Canonical NFC form for matching filenames across filesystems (e.g. macOS NFD vs Android/Linux NFC).
+    static func normalizedName(_ name: String) -> String {
+        name.precomposedStringWithCanonicalMapping
+    }
+
     /// Aligns the children of `left` and `right` by name and attaches one row per name to `node`.
     static func compareTrees(node: CompareNode, left: FileNode?, right: FileNode?, context: CompareContext) throws {
-        try Task.checkCancellation()
+        try context.checkCancellation()
 
         var leftByName: [String: FileNode] = [:]
         var rightByName: [String: FileNode] = [:]
-        for child in left?.children ?? [] { leftByName[child.name] = child }
-        for child in right?.children ?? [] { rightByName[child.name] = child }
+        for child in left?.children ?? [] { leftByName[normalizedName(child.name)] = child }
+        for child in right?.children ?? [] { rightByName[normalizedName(child.name)] = child }
 
         let names = Set(leftByName.keys).union(rightByName.keys)
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         for name in names {
-            try Task.checkCancellation()
+            try context.checkCancellation()
             let relative = node.id.isEmpty ? name : node.id + "/" + name
             let l = leftByName[name]
             let r = rightByName[name]
@@ -283,32 +298,34 @@ public struct FolderComparer: Sendable {
 
     /// Compares the contents of two directories and attaches children to `node`.
     static func compareDirectory(node: CompareNode, leftPath: String?, rightPath: String?, context: CompareContext) throws {
-        try Task.checkCancellation()
+        try context.checkCancellation()
 
-        var leftNames = Set<String>()
-        var rightNames = Set<String>()
+        var leftByName: [String: String] = [:]
+        var rightByName: [String: String] = [:]
         var unreadable = false
         if let leftPath {
             switch POSIX.directoryEntryNames(leftPath) {
-            case .success(let names): leftNames = Set(names)
+            case .success(let names):
+                for raw in names { leftByName[normalizedName(raw)] = raw }
             case .failure: unreadable = true
             }
         }
         if let rightPath {
             switch POSIX.directoryEntryNames(rightPath) {
-            case .success(let names): rightNames = Set(names)
+            case .success(let names):
+                for raw in names { rightByName[normalizedName(raw)] = raw }
             case .failure: unreadable = true
             }
         }
 
-        let names = leftNames.union(rightNames).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        let names = Set(leftByName.keys).union(rightByName.keys).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         for name in names {
-            try Task.checkCancellation()
+            try context.checkCancellation()
             let relative = node.id.isEmpty ? name : node.id + "/" + name
-            let childLeftPath = leftPath.map { ($0 as NSString).appendingPathComponent(name) }
-            let childRightPath = rightPath.map { ($0 as NSString).appendingPathComponent(name) }
-            let leftSide = leftNames.contains(name) ? childLeftPath.flatMap { side(forPath: $0) } : nil
-            let rightSide = rightNames.contains(name) ? childRightPath.flatMap { side(forPath: $0) } : nil
+            let childLeftPath = leftPath.flatMap { lp in leftByName[name].map { (lp as NSString).appendingPathComponent($0) } }
+            let childRightPath = rightPath.flatMap { rp in rightByName[name].map { (rp as NSString).appendingPathComponent($0) } }
+            let leftSide = childLeftPath.flatMap { side(forPath: $0) }
+            let rightSide = childRightPath.flatMap { side(forPath: $0) }
 
             if context.options.ignore.matches(name) {
                 let child = CompareNode(relativePath: relative, name: name, left: leftSide, right: rightSide, status: .ignored)
@@ -362,8 +379,8 @@ public struct FolderComparer: Sendable {
             if l.logicalSize != r.logicalSize { return .differentSize }
 
             if context.options.compareContents && l.kind == .file && r.kind == .file && l.isLocal && r.isLocal {
-                let lh = try SHA256Hasher.hexDigestOfFile(at: l.url.path)
-                let rh = try SHA256Hasher.hexDigestOfFile(at: r.url.path)
+                let lh = try SHA256Hasher.hexDigestOfFile(at: l.url.path, isCancelled: { context.isCancelled })
+                let rh = try SHA256Hasher.hexDigestOfFile(at: r.url.path, isCancelled: { context.isCancelled })
                 context.noteHashed(bytes: l.logicalSize + r.logicalSize)
                 guard let lh, let rh else { return .unreadable }
                 return lh == rh ? .identical : .differentContent
@@ -392,13 +409,22 @@ public struct FolderComparer: Sendable {
 
 final class CompareContext: @unchecked Sendable {
     let options: CompareOptions
+    let cancel: CompareCancelFlag
     private let progressHandler: (@Sendable (CompareProgress) -> Void)?
     private var progress = CompareProgress()
     private var lastReport = Date.distantPast
 
-    init(options: CompareOptions, progressHandler: (@Sendable (CompareProgress) -> Void)?) {
+    init(options: CompareOptions, cancel: CompareCancelFlag = CompareCancelFlag(),
+         progressHandler: (@Sendable (CompareProgress) -> Void)?) {
         self.options = options
+        self.cancel = cancel
         self.progressHandler = progressHandler
+    }
+
+    var isCancelled: Bool { cancel.isSet || Task.isCancelled }
+
+    func checkCancellation() throws {
+        if isCancelled { throw CancellationError() }
     }
 
     func noteItem(path: String) {
@@ -418,5 +444,22 @@ final class CompareContext: @unchecked Sendable {
             lastReport = now
             progressHandler(progress)
         }
+    }
+}
+
+final class CompareCancelFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isSet: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func set() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
     }
 }
