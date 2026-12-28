@@ -182,9 +182,12 @@ struct ReclaimCard: View {
         if let store = model.duplicates(forSessionKey: AppModel.key(for: session.url)), store.hasResults {
             duplicates = ReclaimEstimator.duplicateBytes(store.report.groups, excludingUnder: safe.map(\.path))
         }
+        let vaultBytes = ReclaimEstimator.vaultBytes(for: model.vault.items,
+                                                     under: session.url.path,
+                                                     homeVaultRoot: model.vault.vault.locator.homeVaultRoot)
         return ReclaimEstimate(safeBytes: safe.reduce(0) { $0 + $1.size },
                                duplicateBytes: duplicates,
-                               vaultBytes: model.vault.totalBytes)
+                               vaultBytes: vaultBytes)
     }
 
     private func fraction(_ estimate: ReclaimEstimate) -> Double {

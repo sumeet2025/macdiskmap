@@ -157,4 +157,27 @@ extension ReclaimEstimatorTests {
         XCTAssertEqual(items.map(\.path), ["/Users/me/Library/Caches"])
         XCTAssertLessThan(elapsed, 2.0, "100k-node safeItems sweep took \(elapsed)s")
     }
+
+    func testVaultBytesScopedToScanRoot() {
+        let batch = UUID()
+        let homeVault = "/Users/sam/.MacDiskMapVault"
+        let usbVault = "/Volumes/USB/.MacDiskMapVault"
+        let items = [
+            VaultItem(batchID: batch, originalPath: "/Users/sam/Downloads/a.zip", volumeRelativePath: "Users/sam/Downloads/a.zip",
+                      deletedAt: Date(), size: 100, isDirectory: false, vaultRoot: homeVault),
+            VaultItem(batchID: batch, originalPath: "/Users/sam/Downloads2/b.zip", volumeRelativePath: "Users/sam/Downloads2/b.zip",
+                      deletedAt: Date(), size: 200, isDirectory: false, vaultRoot: homeVault),
+            VaultItem(batchID: batch, originalPath: "/Users/sam/Movies/big.mov", volumeRelativePath: "Users/sam/Movies/big.mov",
+                      deletedAt: Date(), size: 5_000, isDirectory: false, vaultRoot: homeVault),
+            VaultItem(batchID: batch, originalPath: "/Volumes/USB/backup.dmg", volumeRelativePath: "backup.dmg",
+                      deletedAt: Date(), size: 9_000, isDirectory: false, vaultRoot: usbVault)
+        ]
+
+        // Subfolder scan only counts items under that exact folder, not sibling prefixes or other volumes.
+        XCTAssertEqual(ReclaimEstimator.vaultBytes(for: items, under: "/Users/sam/Downloads", homeVaultRoot: homeVault), 100)
+        // External volume scan only counts items from that volume.
+        XCTAssertEqual(ReclaimEstimator.vaultBytes(for: items, under: "/Volumes/USB", homeVaultRoot: homeVault), 9_000)
+        // Startup disk scan counts startup-disk vault items and excludes external-volume vaults.
+        XCTAssertEqual(ReclaimEstimator.vaultBytes(for: items, under: "/", homeVaultRoot: homeVault), 5_300)
+    }
 }
