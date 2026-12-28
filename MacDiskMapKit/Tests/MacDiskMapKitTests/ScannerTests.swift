@@ -364,4 +364,33 @@ final class ScannerTests: XCTestCase {
         XCTAssertEqual(root.node(withID: target)?.name, "c.txt")
         XCTAssertNil(root.node(withID: temp.path + "/nope"))
     }
+
+    func testPOSIXErrorDescriptionIsThreadSafe() {
+        let codes: [Int32] = [ENOENT, EACCES, EPERM, EIO, ENOTDIR]
+        let expected = Dictionary(uniqueKeysWithValues: codes.map { ($0, POSIX.errorDescription($0)) })
+        for (code, text) in expected {
+            XCTAssertFalse(text.isEmpty, "Expected non-empty description for errno \(code)")
+        }
+        let group = DispatchGroup()
+        let queue = DispatchQueue(label: "posix.strerror.test", attributes: .concurrent)
+        let lock = NSLock()
+        var mismatches = 0
+        for _ in 0..<8 {
+            group.enter()
+            queue.async {
+                defer { group.leave() }
+                for i in 0..<200 {
+                    let code = codes[i % codes.count]
+                    let got = POSIX.errorDescription(code)
+                    if got != expected[code] {
+                        lock.lock()
+                        mismatches += 1
+                        lock.unlock()
+                    }
+                }
+            }
+        }
+        group.wait()
+        XCTAssertEqual(mismatches, 0)
+    }
 }

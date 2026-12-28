@@ -57,7 +57,11 @@ enum POSIX {
     static var currentErrno: Int32 { errno }
 
     static func errorDescription(_ code: Int32) -> String {
-        String(cString: strerror(code))
+        var buffer = [CChar](repeating: 0, count: 256)
+        if strerror_r(code, &buffer, buffer.count) == 0 {
+            return String(cString: buffer)
+        }
+        return "POSIX error \(code)"
     }
 
     /// Entry names in a directory (excluding "." and ".."), or the errno on failure.

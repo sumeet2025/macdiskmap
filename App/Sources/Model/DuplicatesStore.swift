@@ -314,7 +314,7 @@ final class DuplicatesStore: ObservableObject {
     /// Starts a search of the current scope with the current options.
     func start() {
         guard scanRoot != nil else { return }
-        let roots = scopeNodes
+        let roots = scopeNodes.map { $0.snapshot() }
         cancel?.set()
         let flag = TransferCancel()
         cancel = flag

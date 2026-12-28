@@ -87,13 +87,13 @@ struct ReclaimCard: View {
             safeItemsStartedAt = Date()
             session.safeItemsInProgress = key
             let classifier = model.safety
-            let root = self.root
+            let rootSnapshot = self.root.snapshot()
             let revision = session.treeRevision
             // Runs to the end even if the user switches to another drive meanwhile, so the
             // result is ready when they come back. The result is stored on the session that
             // started it, and only if that scan hasn't changed since.
             let items = await Task.detached(priority: .userInitiated) {
-                ReclaimEstimator.safeItems(in: root, classifier: classifier, mode: mode)
+                ReclaimEstimator.safeItems(in: rootSnapshot, classifier: classifier, mode: mode)
             }.value
             if session.safeItemsInProgress == key { session.safeItemsInProgress = nil }
             guard let items, session.treeRevision == revision else { return }
